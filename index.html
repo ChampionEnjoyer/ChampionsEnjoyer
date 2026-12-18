@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Champions team lab</title>
+<meta name="claude:search" content="A dark tactical-terminal team lab for Pokémon Champions Reg M-D doubles. Build or paste a six-Pokémon team, search a patchable Pokémon and item database, run battle simulations and elimination tournaments against the current top teams with a time estimate, read dossier cards with speed tiers and reasons, test damage and speed matchups, and analyze a pasted Showdown battle log. Teams save to your account. Similar to a Pokémon team analyzer, damage calculator and battle simulator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top"><div class="wrap"><div class="row spread"><div class="brand" id="brand">Champions <b>Lab</b><small id="regtag">Reg M-D</small></div><div class="row tight" id="topstatus"></div></div><nav class="tnav" id="tnav" aria-label="Sections"><a href="#" data-nav="home"><span>Teams</span></a><a href="#database" data-nav="db"><span>Database</span></a><a href="#lab" data-nav="lab"><span>Lab</span></a><a href="#replay" data-nav="replay"><span>Replay</span></a></nav></div></header>
+<main class="wrap" id="app"><div class="boot"><div class="bar" style="width:220px"><i id="bootbar" style="width:6%"></i></div><div id="bootmsg">Loading the battle engine. The first load is the slowest.</div></div></main>
+<div id="runbar-host"></div><div id="toast-host"></div><div id="dialog-host"></div>
+<script src="js/ui.js"></script>
+</body>
+</html>
