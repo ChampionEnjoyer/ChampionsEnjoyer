@@ -46,6 +46,7 @@
 ${UI.whereChooser(games)}
 <label class="row tight" style="margin-top:12px;align-items:flex-start;flex-wrap:nowrap"><input type="checkbox" data-chg="wiz-auto" id="wiz-auto" ${w.autoApply === false ? '' : 'checked'} style="width:20px;height:20px;margin-top:2px;flex:none"><span class="small">When it finishes, give the improvements it found (items, moves, spreads) to this team. The earlier sets are kept so you can undo it. Empty items and move slots are always filled first.</span></label>
 <div class="tip" style="margin-top:12px">The time is an estimate from this device's speed (${UI.gpsKnown() > 0 ? Math.round(UI.gpsKnown() * 60) + ' games a minute' : 'still being measured'}). It updates while it runs. Keep the page open: it saves progress and can be resumed on another device, but it cannot compute while the app is closed.</div>
+<a class="gh-hint" href="https://github.com/ChampionEnjoyer/ChampionsEnjoyer#run-long-evolutions--tournaments-with-your-screen-off-free-on-your-own-github" target="_blank" rel="noopener" title="Opens GitHub in a new tab"><span>Want this to finish with your screen locked?</span> <b>Run it free on your own GitHub →</b></a>
 <div class="row spread" style="margin-top:16px"><button class="btn" data-act="wiz-back">Back</button><button class="btn primary" data-act="wiz-start" ${UI.runBusy() ? 'disabled' : ''}>Start evolving${UI.gpsKnown() > 0 ? ' · ' + esc(UI.estimate(games)) : ''}</button></div>`;
       return h + '</div>';
     }
