@@ -1,0 +1,110 @@
+/* Phase B: per-tab anime art and tactical polish. Loaded AFTER app.css, so nothing in app.css needs to change.
+   Image paths are relative to THIS file (css/), so ../assets/ resolves to <site root>/assets/ on any sub-path.
+   body[data-view] is set by js/ui.js (renderTop): home | db | lab | replay. Team and Evolve screens count as home.
+   Tuning the crop of a banner: change --by (vertical focus, 0% top to 100% bottom) and --bx (horizontal focus) for that view. */
+
+/* ---------- 1. header banner ---------- */
+header.top {
+  --bx: 62%; --by: 30%;
+  background-color: #090B10;
+  background-image:
+    linear-gradient(90deg, rgba(9, 11, 16, .97) 0%, rgba(9, 11, 16, .88) 30%, rgba(9, 11, 16, .46) 62%, rgba(9, 11, 16, .16) 100%),
+    linear-gradient(0deg, rgba(9, 11, 16, .97) 0%, rgba(9, 11, 16, .6) 36%, rgba(9, 11, 16, 0) 74%),
+    url(../assets/banner-teams.jpeg);
+  background-size: auto, auto, cover;
+  background-position: 0 0, 0 0, var(--bx) var(--by);
+  background-repeat: no-repeat;
+  -webkit-backdrop-filter: none; backdrop-filter: none; /* the scrim already does the job; blur lags on iPad WebKit */
+}
+body[data-view="db"] header.top { --by: 35%;
+  background-image: linear-gradient(90deg, rgba(9, 11, 16, .97) 0%, rgba(9, 11, 16, .88) 30%, rgba(9, 11, 16, .46) 62%, rgba(9, 11, 16, .16) 100%), linear-gradient(0deg, rgba(9, 11, 16, .97) 0%, rgba(9, 11, 16, .6) 36%, rgba(9, 11, 16, 0) 74%), url(../assets/banner-db.jpeg); }
+body[data-view="lab"] header.top { --by: 40%;
+  background-image: linear-gradient(90deg, rgba(9, 11, 16, .97) 0%, rgba(9, 11, 16, .88) 30%, rgba(9, 11, 16, .46) 62%, rgba(9, 11, 16, .16) 100%), linear-gradient(0deg, rgba(9, 11, 16, .97) 0%, rgba(9, 11, 16, .6) 36%, rgba(9, 11, 16, 0) 74%), url(../assets/banner-lab.jpeg); }
+body[data-view="replay"] header.top { --by: 35%;
+  background-image: linear-gradient(90deg, rgba(9, 11, 16, .97) 0%, rgba(9, 11, 16, .88) 30%, rgba(9, 11, 16, .46) 62%, rgba(9, 11, 16, .16) 100%), linear-gradient(0deg, rgba(9, 11, 16, .97) 0%, rgba(9, 11, 16, .6) 36%, rgba(9, 11, 16, 0) 74%), url(../assets/banner-replay.jpeg); }
+.brand { text-shadow: 0 1px 10px rgba(0, 0, 0, .9); }
+.brand small { text-shadow: none; }
+.tnav a { text-shadow: 0 1px 6px rgba(0, 0, 0, .85); }
+.tnav a[aria-current=page] { text-shadow: none; box-shadow: 0 0 16px rgba(0, 240, 255, .3); }
+@media (min-width: 700px) { header.top .wrap { padding-top: 18px; } .tnav { margin-top: 16px; } }
+
+/* ---------- 2. side-gutter art (two fixed, click-through panels behind the content) ---------- */
+.side { display: none; position: fixed; top: 0; bottom: 0; z-index: 0; pointer-events: none; overflow: hidden; contain: strict;
+  background-color: #0B0F18; background-repeat: no-repeat; background-size: cover; background-position: center top; }
+.side-l { left: 0; background-image: url(../assets/side-ash.jpeg); }
+.side-r { right: 0; background-image: url(../assets/side-gary.jpeg); }
+/* tone layer (colour grade) and edge fades, drawn as gradients instead of CSS filters */
+.side::before { content: ''; position: absolute; inset: 0; background: rgba(6, 8, 12, .2); }
+.side::after { content: ''; position: absolute; inset: 0; }
+.side-l::after { background:
+  linear-gradient(90deg, rgba(9, 11, 16, 0) 0%, rgba(9, 11, 16, .5) 55%, #090B10 100%),
+  linear-gradient(180deg, rgba(9, 11, 16, .9) 0, rgba(9, 11, 16, 0) 22%, rgba(9, 11, 16, 0) 62%, rgba(9, 11, 16, .94) 100%); }
+.side-r::after { background:
+  linear-gradient(270deg, rgba(9, 11, 16, 0) 0%, rgba(9, 11, 16, .5) 55%, #090B10 100%),
+  linear-gradient(180deg, rgba(9, 11, 16, .9) 0, rgba(9, 11, 16, 0) 22%, rgba(9, 11, 16, 0) 62%, rgba(9, 11, 16, .94) 100%); }
+/* a thin crimson speed-line at the outer edge */
+.side-l::before { box-shadow: inset 3px 0 0 rgba(255, 59, 92, .5); }
+.side-r::before { box-shadow: inset -3px 0 0 rgba(255, 59, 92, .5); }
+
+body[data-view="db"] .side-l { background-image: url(../assets/side-lugia.jpeg); }
+body[data-view="db"] .side-r { background-image: url(../assets/side-gengar.jpeg); }
+body[data-view="lab"] .side-l { background-image: url(../assets/side-gary.jpeg); }
+body[data-view="lab"] .side-r { background-image: url(../assets/side-gengar.jpeg); }
+body[data-view="replay"] .side-l { background-image: url(../assets/side-ash.jpeg); }
+body[data-view="replay"] .side-r { background-image: url(../assets/side-lugia.jpeg); }
+/* the reused art gets a darker, tinted grade so each tab still feels different */
+body[data-view="lab"] .side::before { background: linear-gradient(180deg, rgba(2, 8, 14, .58), rgba(2, 8, 14, .7)), rgba(0, 240, 255, .07); }
+body[data-view="replay"] .side::before { background: linear-gradient(180deg, rgba(10, 4, 8, .58), rgba(10, 4, 8, .7)), rgba(255, 59, 92, .08); }
+body[data-view="lab"] .side-l::before { box-shadow: inset 3px 0 0 rgba(0, 240, 255, .5); } body[data-view="lab"] .side-r::before { box-shadow: inset -3px 0 0 rgba(0, 240, 255, .5); }
+
+/* wide desktop: full-height panels that tuck a little under the content edge and fade out */
+@media (min-width: 1400px) and (orientation: landscape) {
+  .side { display: block; width: min(calc((100vw - 1040px) / 2 + 56px), 540px); }
+}
+/* iPad landscape and small laptops: slim accents that fit in the gutters, so the 1040px grid is never narrowed */
+@media (min-width: 1100px) and (max-width: 1399.98px) and (orientation: landscape) {
+  .side { display: block; width: calc((100vw - 1040px) / 2); opacity: .8; }
+}
+/* portrait and narrow screens: no side art at all */
+@media (max-width: 1099.98px), (orientation: portrait) { .side { display: none !important; } }
+
+/* ---------- 3. tactical polish ---------- */
+::selection { background: rgba(0, 240, 255, .28); color: #fff; }
+* { scrollbar-width: thin; scrollbar-color: #2B3650 transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; } ::-webkit-scrollbar-thumb { background: #2B3650; } ::-webkit-scrollbar-track { background: transparent; }
+
+/* panels: crisp 1px border, smoked glass, a small crimson speed-line strip at the top-left corner */
+.card { border-color: var(--line-2);
+  background:
+    repeating-linear-gradient(135deg, rgba(255, 59, 92, .55) 0 3px, transparent 3px 7px) 14px 0 / 52px 3px no-repeat,
+    linear-gradient(180deg, rgba(23, 29, 44, .62), rgba(17, 21, 32, .96) 38%); }
+.card.flat { background: var(--surface); }
+.card.threat { border-color: rgba(255, 59, 92, .55); } .card.win { border-color: rgba(255, 184, 0, .55); }
+.team-card:hover, .dbcard:hover { border-color: var(--cyan); box-shadow: inset 0 0 0 1px rgba(0, 240, 255, .35); }
+.btn.primary { box-shadow: 0 0 14px rgba(0, 240, 255, .22); }
+.btn.danger:hover { box-shadow: 0 0 12px rgba(255, 59, 92, .25); }
+.tab[aria-selected=true] { text-shadow: 0 0 12px rgba(0, 240, 255, .35); }
+.pill, .tag, .monchip, .chip-btn { border-width: 1px; }
+.tile { border-left-width: 3px; background: linear-gradient(90deg, rgba(0, 240, 255, .05), transparent 60%), var(--surface-2); }
+.tile.gold { background: linear-gradient(90deg, rgba(255, 184, 0, .06), transparent 60%), var(--surface-2); }
+.tile.hot { background: linear-gradient(90deg, rgba(255, 59, 92, .07), transparent 60%), var(--surface-2); }
+
+/* expandable sections (Full legal movepool, what else was tested, drawers): crimson arrow, cyan label, framed contents when open */
+details.ex > summary, details.drawer > summary { list-style: none; display: flex; align-items: center; gap: 9px; color: var(--cyan); }
+details.ex > summary::-webkit-details-marker, details.drawer > summary::-webkit-details-marker { display: none; }
+details.ex > summary::before, details.drawer > summary::before { content: ''; flex: none; width: 0; height: 0; border-left: 8px solid var(--hot); border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
+details.ex[open] > summary::before, details.drawer[open] > summary::before { transform: rotate(90deg); }
+details.ex[open] > summary { color: var(--gold); }
+details.ex[open] > div { max-height: 240px; overflow-y: auto; padding: 8px; border: 1px solid var(--line-2); background: #0B0F18; -webkit-overflow-scrolling: touch; }
+
+/* run bar: a crimson speed-line above it (from app.css), cyan edge, no blur */
+.runbar { background: linear-gradient(180deg, rgba(15, 20, 32, .985), rgba(9, 11, 16, .995)); border-top-color: rgba(0, 240, 255, .4); }
+
+/* toasts: chamfered right edge with a crimson tab on the left */
+.toast { border-left: 4px solid var(--hot); clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%); padding-right: 22px; }
+
+/* dialogs and pickers: dim without blur, crimson top edge */
+.dialog-bg, .cb-bg { background: rgba(3, 5, 9, .8); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.dialog, .cb { border-color: var(--line-2); box-shadow: inset 0 3px 0 var(--hot); }
+
+@media (prefers-reduced-motion: reduce) { .side, header.top, .card, .btn, .tab, .tnav a { transition: none !important; animation: none !important; } }
