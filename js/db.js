@@ -30,15 +30,26 @@
     const usage = meta.usage || {};
     const sets = meta.setStats || {};
     const lib = {}; Object.keys(meta.library || {}).forEach(k => { lib[meta.library[k].species] = meta.library[k]; });
-    const itemUse = {}; // item -> [{species, p}]
+    const itemUse = {}; // item -> [{n, p}]
+    const moveUse = {}; // move -> [{n, p}]
+    const moveNames = new Set();
+    const abilityUsers = {}; // ability -> [{n, u, mega}]
     const species = legal.species.map(s => {
-      const ss = sets[s.n]; const mv = parseStat(ss && ss.moves); const it = parseStat(ss && ss.items); const ab = parseStat(ss && ss.ability ? [].concat(ss.ability) : []);
+      const ss = sets[s.n]; const mv = parseStat(ss && ss.moves); const it = parseStat(ss && ss.items);
       const libSet = lib[s.n];
       const moves = mv.map(x => x.n).concat(libSet ? libSet.moves : []);
       const abilities = s.a.concat(s.mg.flatMap(m => m.abilities || []));
       const u = +usage[s.n] || 0;
       it.forEach(x => { (itemUse[x.n] = itemUse[x.n] || []).push({ n: s.n, p: x.p }); });
       if (libSet && libSet.item) (itemUse[libSet.item] = itemUse[libSet.item] || []).push({ n: s.n, p: 0 });
+      mv.forEach(x => { (moveUse[x.n] = moveUse[x.n] || []).push({ n: s.n, p: x.p }); });
+      (s.m || []).forEach(mn => moveNames.add(mn));
+      moves.forEach(mn => moveNames.add(mn));
+      (s.a || []).forEach(an => { (abilityUsers[an] = abilityUsers[an] || []).push({ n: s.n, u, mega: false }); });
+      (s.mg || []).forEach(mg => (mg.abilities || []).forEach(an => {
+        const list = (abilityUsers[an] = abilityUsers[an] || []);
+        if (!list.some(x => x.n === s.n)) list.push({ n: s.n, u, mega: true });
+      }));
       const spd = s.b[5];
       return {
         n: s.n, t: s.t, a: s.a, b: s.b, m: s.m, mg: s.mg, usage: u, tier: usageTier(u), roles: rolesFor(s, moves, abilities), speed: { base: spd, tier: speedTier(spd), max: speedStat(spd, 32, 1), plus: speedStat(spd, 32, 1.1), min: speedStat(spd, 0, 0.9) },
@@ -46,27 +57,65 @@
       };
     });
     const items = legal.items.map(i => {
-      let d = ''; try { d = Core.dex().items.get(i.n).shortDesc || ''; } catch (e) { /* ignore */ }
+      let d = '', fd = ''; try { const ix = Core.dex().items.get(i.n); d = ix.shortDesc || ''; fd = ix.desc || ''; } catch (e) { /* ignore */ }
       if (!d && i.desc) d = i.desc;
       const users = (itemUse[i.n] || []).sort((a, b) => b.p - a.p);
       const mega = species.find(s => s.mg.some(m => m.stone === i.n));
-      return { n: i.n, mega: !!i.mega, desc: d, users: users.slice(0, 6), megaOf: mega ? mega.n : null, uses: users.reduce((a, b) => a + (b.p || 0), 0) };
+      return { n: i.n, mega: !!i.mega, desc: d, fullDesc: fd, users: users.slice(0, 6), megaOf: mega ? mega.n : null, uses: users.reduce((a, b) => a + (b.p || 0), 0) };
     });
+    const mvList = [];
+    for (const mn of moveNames) {
+      let mx = null; try { mx = Core.dex().moves.get(mn); } catch (e) { mx = null; }
+      if (!mx || !mx.exists) continue;
+      const users = (moveUse[mx.name] || []).sort((a, b) => b.p - a.p);
+      mvList.push({
+        n: mx.name, type: mx.type, cat: mx.category, bp: mx.basePower || 0,
+        acc: mx.accuracy === true ? 0 : (mx.accuracy || 0), accTrue: mx.accuracy === true,
+        pp: mx.pp || 0, pri: mx.priority || 0, target: mx.target || '',
+        shortDesc: mx.shortDesc || mx.desc || '', desc: mx.desc || '',
+        users: users.slice(0, 6), uses: users.reduce((a, b) => a + (b.p || 0), 0),
+      });
+    }
+    mvList.sort((a, b) => b.uses - a.uses || a.n.localeCompare(b.n));
+    const abList = [];
+    for (const an of Object.keys(abilityUsers)) {
+      let ax = null; try { ax = Core.dex().abilities.get(an); } catch (e) { ax = null; }
+      if (!ax || !ax.exists) continue;
+      const users = abilityUsers[an].slice().sort((a, b) => b.u - a.u || a.n.localeCompare(b.n));
+      abList.push({
+        n: ax.name, shortDesc: ax.shortDesc || ax.desc || '', desc: ax.desc || '',
+        users, uses: users.reduce((a, b) => a + (b.u || 0), 0),
+      });
+    }
+    abList.sort((a, b) => b.uses - a.uses || a.n.localeCompare(b.n));
     const patchList = patches || [];
     return {
       reg: 'Reg M-D', schema: 1, data: meta.version, patches: patchList.length,
       label: `Reg M-D · data ${meta.version}${patchList.length ? ' · ' + patchList.length + ' patch' + (patchList.length > 1 ? 'es' : '') : ''}`,
-      species, items, byName: new Map(species.map(s => [s.n, s])), itemByName: new Map(items.map(i => [i.n, i])), roles: [...new Set(species.flatMap(s => s.roles))].sort(), tiers: ['S', 'A', 'B', 'C', 'D'], speedTiers: TIERS,
+      species, items, moves: mvList, abilities: abList,
+      byName: new Map(species.map(s => [s.n, s])), itemByName: new Map(items.map(i => [i.n, i])),
+      moveByName: new Map(mvList.map(m => [m.n, m])), abilityByName: new Map(abList.map(a => [a.n, a])),
+      roles: [...new Set(species.flatMap(s => s.roles))].sort(), tiers: ['S', 'A', 'B', 'C', 'D'], speedTiers: TIERS,
     };
   }
 
   // ---------- search ----------
-  // q: free text, every word must match a name, type, ability, item, role or speed tier. f: {kind, type, role, tier, speed}
+  // q: free text, every word must match a name, type, ability, item, role or speed tier. f: {kind, type, role, tier, speed, cat}
   function search(db, q, f) {
     f = f || {}; const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
     const kind = f.kind || 'pokemon';
     if (kind === 'item') {
-      return db.items.filter(i => words.every(w => i.n.toLowerCase().includes(w) || i.desc.toLowerCase().includes(w) || i.users.some(u => u.n.toLowerCase().includes(w)) || (w === 'mega' && i.mega))).sort((a, b) => b.uses - a.uses || a.n.localeCompare(b.n));
+      return db.items.filter(i => words.every(w => i.n.toLowerCase().includes(w) || i.desc.toLowerCase().includes(w) || (i.fullDesc || '').toLowerCase().includes(w) || i.users.some(u => u.n.toLowerCase().includes(w)) || (w === 'mega' && i.mega))).sort((a, b) => b.uses - a.uses || a.n.localeCompare(b.n));
+    }
+    if (kind === 'move') {
+      return (db.moves || []).filter(m => {
+        if (f.type && m.type !== f.type) return false;
+        if (f.cat && m.cat !== f.cat) return false;
+        return words.every(w => m.n.toLowerCase().includes(w) || m.type.toLowerCase().startsWith(w) || m.cat.toLowerCase().startsWith(w) || m.shortDesc.toLowerCase().includes(w) || m.desc.toLowerCase().includes(w) || m.users.some(u => u.n.toLowerCase().includes(w)));
+      }).sort((a, b) => b.uses - a.uses || b.bp - a.bp || a.n.localeCompare(b.n));
+    }
+    if (kind === 'ability') {
+      return (db.abilities || []).filter(a => words.every(w => a.n.toLowerCase().includes(w) || a.shortDesc.toLowerCase().includes(w) || a.desc.toLowerCase().includes(w) || a.users.some(u => u.n.toLowerCase().includes(w)))).sort((a, b) => b.uses - a.uses || a.n.localeCompare(b.n));
     }
     return db.species.filter(s => {
       if (f.type && !s.t.includes(f.type) && !s.mg.some(m => (m.types || []).includes(f.type))) return false;

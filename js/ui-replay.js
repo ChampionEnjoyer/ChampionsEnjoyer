@@ -13,26 +13,27 @@
 
   function resultHtml() {
     const r = R.res; if (!r) return '';
+    const link = (s) => UI.Info ? UI.Info.linkify(s) : esc(s);
     const me = R.side, them = me === 'p1' ? 'p2' : 'p1'; const nm = (s) => esc(r.players[s]);
     const youWon = r.winSide === me;
     let h = `<div class="hero"><div class="tile"><b>${r.winSide ? (youWon ? 'Win' : 'Loss') : 'No result'}</b><span>${r.winner ? esc(r.winner) + ' won' : 'The log has no winner line'}</span></div><div class="tile"><b>${r.turns}</b><span>Turns</span></div><div class="tile"><b>${r.tally[me].kos} : ${r.tally[them].kos}</b><span>Knock-outs, you : them</span></div></div>`;
-    // momentum
+    // momentum (keep plain text for SVG chart tooltips)
     const evs = r.events.filter(e => e.kind === 'ko' || (e.kind === 'flag' && e.side === me)).map(e => ({ turn: Math.min(e.turn, r.points[r.points.length - 1].turn), text: e.text, kind: e.kind }));
     const pts = r.points.map(p => ({ turn: p.turn, v: me === 'p1' ? p.v : -p.v }));
     h += `<div class="card"><h3>Momentum</h3><p class="muted small">HP lead after each turn: the total HP fraction of your brought Pokémon minus theirs. Above the middle line you are ahead. Red dots are knock-outs, gold dots are review flags for your side.</p>${Charts.momentumChart(pts, evs, { label: 'HP lead by turn' })}`;
     if (r.swing && Math.abs(r.swing.d) >= 0.08) {
       const dd = me === 'p1' ? r.swing.d : -r.swing.d;
-      h += `<p><b>Biggest swing: turn ${r.swing.turn}.</b> The lead moved ${dd >= 0 ? 'toward you' : 'toward them'} by ${Math.round(Math.abs(dd) * 100)} points${r.swing.events && r.swing.events.length ? '. ' + esc(r.swing.events.slice(0, 2).join(' ')) : ''}</p>`;
+      h += `<p><b>Biggest swing: turn ${r.swing.turn}.</b> The lead moved ${dd >= 0 ? 'toward you' : 'toward them'} by ${Math.round(Math.abs(dd) * 100)} points${r.swing.events && r.swing.events.length ? '. ' + link(r.swing.events.slice(0, 2).join(' ')) : ''}</p>`;
     }
     h += '</div>';
     // key KOs
     const kos = r.events.filter(e => e.kind === 'ko');
-    h += `<div class="card"><h3>Key knock-outs</h3>${kos.length ? kos.map(e => `<div class="event ko"><span class="t">T${e.turn}</span><span><b class="${e.side === me ? 'err' : 'ok'}">${e.side === me ? 'Lost' : 'Took'}</b> ${esc(e.text)}</span></div>`).join('') : '<div class="muted small">No Pokémon fainted in this log.</div>'}</div>`;
+    h += `<div class="card"><h3>Key knock-outs</h3>${kos.length ? kos.map(e => `<div class="event ko"><span class="t">T${e.turn}</span><span><b class="${e.side === me ? 'err' : 'ok'}">${e.side === me ? 'Lost' : 'Took'}</b> ${link(e.text)}</span></div>`).join('') : '<div class="muted small">No Pokémon fainted in this log.</div>'}</div>`;
     // flags
     const fl = r.flags[me];
-    h += `<div class="card"><h3>Review flags for ${nm(me)}</h3><p class="muted small">Read from the log, not judged by a strong player: turns where your attack was blocked by Protect, had no effect, was heavily resisted or failed. A flag is a place to ask "was there a better move?", not proof of a mistake. A blocked attack into Protect is often a fair read that went wrong.</p>
+    h += `<div class="card"><h3>Review flags for ${nm(me)}</h3><p class="muted small">Read from the log, not judged by a strong player: turns where your attack was blocked by Protect, had no effect, was heavily resisted or failed. A flag is a place to ask "was there a better move?", not proof of a mistake. A blocked attack into Protect is often a fair read that went wrong. Tap any highlighted move, item or ability for details.</p>
 <div class="row tight" style="margin:6px 0"><span class="pill">${r.tally[me].blocked} blocked by Protect</span><span class="pill">${r.tally[me].immune} had no effect</span><span class="pill">${r.tally[me].resisted} resisted hits</span><span class="pill">${r.tally[me].miss} misses</span></div>
-${fl.length ? fl.map(e => `<div class="event flag"><span class="t">T${e.turn}</span><span>${esc(e.text)}</span></div>`).join('') : '<div class="ok small">Nothing flagged. Every attack of yours landed on something.</div>'}</div>`;
+${fl.length ? fl.map(e => `<div class="event flag"><span class="t">T${e.turn}</span><span>${link(e.text)}</span></div>`).join('') : '<div class="ok small">Nothing flagged. Every attack of yours landed on something.</div>'}</div>`;
     // damage
     const sideMons = (s) => r.mons.filter(m => m.side === s);
     const mx = Math.max(0.01, ...r.mons.map(m => m.dealt));
@@ -40,7 +41,7 @@ ${fl.length ? fl.map(e => `<div class="event flag"><span class="t">T${e.turn}</s
     h += `<div class="card"><h3>Damage dealt</h3><p class="muted small">Percent of the target's HP, added up across hits. A spread move counts once for each target.</p><div class="small muted">${nm(me)} (you)</div>${bars(me)}<div class="small muted" style="margin-top:8px">${nm(them)}</div>${bars(them)}</div>`;
     // setup events
     const info = r.events.filter(e => e.kind === 'info');
-    if (info.length) h += `<div class="card"><h3>Field and Mega events</h3>${info.map(e => `<div class="event"><span class="t">T${e.turn}</span><span>${esc(e.text)}</span></div>`).join('')}</div>`;
+    if (info.length) h += `<div class="card"><h3>Field and Mega events</h3>${info.map(e => `<div class="event"><span class="t">T${e.turn}</span><span>${link(e.text)}</span></div>`).join('')}</div>`;
     return h;
   }
 

@@ -19,6 +19,7 @@
     const t = team(); if (!t) return '<p>Team not found.</p>';
     if (!A.wiz || A.wiz.teamId !== t.id) initWiz(t);
     const w = A.wiz; const sets = t.sets;
+    const I = UI.Info;
     const head = `<div class="row"><button class="btn small" data-act="wiz-exit">← ${esc(t.name)}</button></div>`;
     if (w.step === 6) return `<div class="stack">${head}${resultHtml(t)}</div>`;
     let h = `<div class="stack">${head}<h2>Evolve this team</h2>${dots(w.step)}`;
@@ -27,8 +28,20 @@
       if (t.evo) h += `<div class="card flat row spread" style="margin-top:14px"><div><b>Last evolution</b><div class="muted small">${esc(UI.fmtDate(t.evo.at))} · ${t.evo.changed ? t.evo.accepted.length + ' change(s) kept' : 'no change beat your team'}</div></div><button class="btn small" data-act="wiz-show-last">See it</button></div>`;
       h += nav(1);
     } else if (w.step === 2) {
-      h += `<h3>What else must stay?</h3><p class="muted">Lock the pieces you do not want touched: item, ability, nature, Stat Points or any single move.</p>`;
-      h += sets.map((s, i) => { const l = w.lock[i]; const all = l.item && l.ability && l.nature && l.sp && l.moves.every(Boolean); return `<div class="card flat"><div class="row spread"><b>${esc(s.species)}${w.keep[i] ? ' <span class="pill accent">stays</span>' : ''}</b><button class="chip-btn" aria-pressed="${all}" data-act="wiz-lockall" data-i="${i}">Lock all</button></div><div class="lockgrid" style="margin-top:8px">${[['item', 'Item: ' + (s.item || 'none')], ['ability', 'Ability: ' + s.ability], ['nature', 'Nature: ' + s.nature], ['sp', 'Stat Points']].map(([k, lab]) => `<button class="chip-btn" aria-pressed="${l[k]}" data-act="wiz-lock" data-i="${i}" data-k="${k}">${esc(lab)}</button>`).join('')}${s.moves.map((m, q) => `<button class="chip-btn" aria-pressed="${l.moves[q]}" data-act="wiz-lock-move" data-i="${i}" data-q="${q}">${esc(m)}</button>`).join('')}</div></div>`; }).join('');
+      h += `<h3>What else must stay?</h3><p class="muted">Lock the pieces you do not want touched: item, ability, nature, Stat Points or any single move. Tap <b>i</b> for effects, STAB and matchups.</p>`;
+      h += sets.map((s, i) => {
+        const l = w.lock[i];
+        const all = l.item && l.ability && l.nature && l.sp && l.moves.every(Boolean);
+        const fieldChips = [['item', 'Item: ' + (s.item || 'none'), s.item], ['ability', 'Ability: ' + s.ability, s.ability], ['nature', 'Nature: ' + s.nature, ''], ['sp', 'Stat Points', '']].map(([k, lab, rawName]) => {
+          const btn = `<button class="chip-btn" aria-pressed="${l[k]}" data-act="wiz-lock" data-i="${i}" data-k="${k}">${esc(lab)}</button>`;
+          return (I && rawName && (k === 'item' || k === 'ability')) ? `<span class="chip-wrap">${btn}${I.icoBtn(k, rawName, s, 'info-ico-chip')}</span>` : btn;
+        }).join('');
+        const moveChips = s.moves.map((m, q) => {
+          const btn = `<button class="chip-btn" aria-pressed="${l.moves[q]}" data-act="wiz-lock-move" data-i="${i}" data-q="${q}">${esc(m)}</button>`;
+          return I ? `<span class="chip-wrap">${btn}${I.icoBtn('move', m, s, 'info-ico-chip')}</span>` : btn;
+        }).join('');
+        return `<div class="card flat"><div class="row spread"><b>${esc(s.species)}${w.keep[i] ? ' <span class="pill accent">stays</span>' : ''}</b><button class="chip-btn" aria-pressed="${all}" data-act="wiz-lockall" data-i="${i}">Lock all</button></div><div class="lockgrid" style="margin-top:8px">${fieldChips}${moveChips}</div></div>`;
+      }).join('');
       h += nav(2);
     } else if (w.step === 3) {
       h += `<h3>What may be replaced?</h3><p class="muted">Pressed means the search may change it. Changing nothing here means it tries everything that is not locked.</p>`;
@@ -55,6 +68,8 @@ ${UI.whereChooser(games)}
 
   function resultHtml(t) {
     const e = t.evo; if (!e) return '<div class="card"><h3>No result yet</h3></div>';
+    const I = UI.Info;
+    const link = (s) => I ? I.linkify(s) : esc(s);
     const v = e.validation; const lo = (v.diff - 1.96 * v.se) * 100, hi = (v.diff + 1.96 * v.se) * 100;
     let verdict, cls;
     if (!e.changed) { verdict = 'No change beat your current team, so it stays as it is.'; cls = 'accent'; }
@@ -72,12 +87,13 @@ ${UI.whereChooser(games)}
       const bits = [];
       if (e.offMeta) bits.push(`Against random legal teams your team won ${pct(e.offMeta.orig)}% and the champion ${pct(e.offMeta.evo)}%. This only catches teams that lose to weak opposition.`);
       if (e.h2h) bits.push(`Head to head, the champion won ${pct(e.h2h.rate)}% of ${e.h2h.n} games against your original.`);
-      if (bits.length || fin.length) h += `<div class="card"><h3>Tournament check</h3>${bits.map(b => `<p>${esc(b)}</p>`).join('')}${fin.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Finalist, last epoch</th><th>Field</th><th>Head to head</th></tr></thead><tbody>${fin.map(b => `<tr><td>${esc(b.desc)}</td><td class="mono">${pct(b.field)}%</td><td class="mono">${pct(b.h2h)}%</td></tr>`).join('')}</tbody></table></div>` : ''}</div>`;
+      if (bits.length || fin.length) h += `<div class="card"><h3>Tournament check</h3>${bits.map(b => `<p>${esc(b)}</p>`).join('')}${fin.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Finalist, last epoch</th><th>Field</th><th>Head to head</th></tr></thead><tbody>${fin.map(b => `<tr><td>${link(b.desc)}</td><td class="mono">${pct(b.field)}%</td><td class="mono">${pct(b.h2h)}%</td></tr>`).join('')}</tbody></table></div>` : ''}</div>`;
     }
-    if (e.accepted.length) h += `<div class="card"><h3>Changes kept</h3><ul>${e.accepted.map(a => `<li>${esc(a.desc)} <span class="muted small">${a.diff == null ? '' : `(round ${a.gen}, +${(a.diff * 100).toFixed(1)} points on its confirm test)`}</span></li>`).join('')}</ul></div>`;
+    if (e.accepted.length) h += `<div class="card"><h3>Changes kept</h3><ul>${e.accepted.map(a => `<li>${link(a.desc)} <span class="muted small">${a.diff == null ? '' : `(round ${a.gen}, +${(a.diff * 100).toFixed(1)} points on its confirm test)`}</span></li>`).join('')}</ul></div>`;
     const tried = (e.tried || []).filter(x => x.confirmed != null).sort((a, b) => b.confirmed - a.confirmed).slice(0, 12);
-    if (tried.length) h += `<details class="card ex"><summary>What else was tested (${(e.tried || []).length} changes)</summary><div class="scroll"><table class="tbl"><thead><tr><th>Change</th><th>Confirm test</th></tr></thead><tbody>${tried.map(x => `<tr><td>${esc(x.desc)}</td><td class="mono">${x.confirmed >= 0 ? '+' : ''}${(x.confirmed * 100).toFixed(1)}</td></tr>`).join('')}</tbody></table></div><p class="muted small">Single tests carry roughly ±4 points of noise, which is why a change must clear a threshold and the final check uses new games.</p></details>`;
-    h += `<div class="card"><h3>Evolved team</h3><div class="monrow">${e.evolved.map(s => UI.monChip(s, false)).join('')}</div><textarea readonly style="margin-top:10px" id="evo-text">${esc(Core.exportTeam(e.evolved))}</textarea><div class="row" style="margin-top:10px">${t.undoSets && e.applied ? '<span class="pill good">Applied to this team</span><button class="btn" data-act="evo-undo">Undo</button>' : (e.changed && !e.applied ? '<button class="btn primary" data-act="evo-apply">Apply to this team</button>' : '')}<button class="btn" data-act="evo-save-new">Save as a new team</button><button class="btn" data-act="evo-copy">Copy</button><button class="btn" data-act="wiz-restart">Evolve again</button></div></div>`;
+    if (tried.length) h += `<details class="card ex"><summary>What else was tested (${(e.tried || []).length} changes)</summary><div class="scroll"><table class="tbl"><thead><tr><th>Change</th><th>Confirm test</th></tr></thead><tbody>${tried.map(x => `<tr><td>${link(x.desc)}</td><td class="mono">${x.confirmed >= 0 ? '+' : ''}${(x.confirmed * 100).toFixed(1)}</td></tr>`).join('')}</tbody></table></div><p class="muted small">Single tests carry roughly ±4 points of noise, which is why a change must clear a threshold and the final check uses new games.</p></details>`;
+    const setsDetail = I ? `<details class="ex" style="margin-top:10px"><summary>Inspect sets, STAB & move details</summary><div class="stack" style="margin-top:8px">${e.evolved.map(s => `<div class="card flat" style="padding:8px 10px"><b>${esc(s.species)}</b> <span class="small muted">${esc(s.nature)}</span><div class="small" style="margin-top:4px"><b>Item:</b> ${esc(s.item || 'None')}${I.itemInline(s)}</div><div class="small" style="margin-top:4px"><b>Ability:</b> ${esc(s.ability)}${I.abilityInline(s)}</div><div class="info-evo-moves" style="margin-top:6px">${(s.moves || []).map(mv => `<div class="info-evo-mv"><span class="small"><b>${esc(mv)}</b></span>${I.moveInline(s, mv)}</div>`).join('')}</div></div>`).join('')}</div></details>` : '';
+    h += `<div class="card"><h3>Evolved team</h3><div class="monrow">${e.evolved.map(s => UI.monChip(s, false)).join('')}</div>${setsDetail}<textarea readonly style="margin-top:10px" id="evo-text">${esc(Core.exportTeam(e.evolved))}</textarea><div class="row" style="margin-top:10px">${t.undoSets && e.applied ? '<span class="pill good">Applied to this team</span><button class="btn" data-act="evo-undo">Undo</button>' : (e.changed && !e.applied ? '<button class="btn primary" data-act="evo-apply">Apply to this team</button>' : '')}<button class="btn" data-act="evo-save-new">Save as a new team</button><button class="btn" data-act="evo-copy">Copy</button><button class="btn" data-act="wiz-restart">Evolve again</button></div></div>`;
     return h;
   }
 

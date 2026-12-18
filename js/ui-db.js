@@ -1,10 +1,11 @@
-// Database screen: omnibox search with filters, Pokémon and item inspector, add or swap into a team, and the patch console.
+// Database screen: omnibox search with filters, Pokémon, item, move and ability inspector, add or swap into a team, and the patch console.
 (function () {
   'use strict';
   const { A, esc, $ } = UI;
-  const Q = A.dbq = { q: '', kind: 'pokemon', type: '', role: '', tier: '', speed: '', limit: 48 };
+  const Q = A.dbq = { q: '', kind: 'pokemon', type: '', role: '', tier: '', speed: '', cat: '', limit: 48 };
   const STAT_LABEL = ['HP', 'ATK', 'DEF', 'SPA', 'SPD', 'SPE'];
   const typeChips = (t) => (t || []).map(x => `<span class="tchip t-${esc(x)}">${esc(x)}</span>`).join(' ');
+  const catShort = (c) => c === 'Physical' ? 'Phys' : c === 'Special' ? 'Spec' : 'Stat';
 
   function statLines(b) {
     return b.map((v, i) => `<div class="stat-line"><span>${STAT_LABEL[i]}</span><span class="bar"><i style="width:${Math.min(100, v / 180 * 100).toFixed(0)}%;${i === 5 ? 'background:var(--cyan)' : i === 1 || i === 3 ? 'background:var(--hot)' : ''}"></i></span><span>${v}</span></div>`).join('');
@@ -16,16 +17,31 @@
     return `<button class="dbcard" data-act="db-open" data-n="${esc(s.n)}">${Sprites.mon(s.n, { size: 52, types: s.t, base: s.b })}<span><b>${esc(s.n)}</b><span class="row tight" style="margin:2px 0">${typeChips(s.t)}${s.patched ? ' <span class="tag gold">patched</span>' : ''}</span><span class="small muted">${esc(spd.tier.label)} · ${spd.base} base Spe${s.usage ? ' · ' + s.usage.toFixed(1) + '% use' : ''}</span></span></button>`;
   }
   function itemCard(i) {
-    return `<button class="dbcard" data-act="db-open-item" data-n="${esc(i.n)}">${Sprites.item(i.n, { size: 44 })}<span><b>${esc(i.n)}</b><span class="small muted">${i.megaOf ? 'Mega Stone for ' + esc(i.megaOf) : esc((i.desc || '').slice(0, 70))}</span></span></button>`;
+    return `<button class="dbcard" data-act="db-open-item" data-n="${esc(i.n)}">${Sprites.item(i.n, { size: 44 })}<span><b>${esc(i.n)}</b><span class="small muted">${i.megaOf ? 'Mega Stone for ' + esc(i.megaOf) : esc((i.desc || '').slice(0, 80))}</span></span></button>`;
+  }
+  function moveCard(m) {
+    const bp = m.cat === 'Status' ? '' : (m.bp ? m.bp + ' BP' : 'Var BP');
+    const acc = m.accTrue ? '' : (m.acc ? m.acc + '%' : '');
+    return `<button class="dbcard" data-act="db-open-move" data-n="${esc(m.n)}"><span class="info-db-badge"><span class="tchip t-${esc(m.type)}">${esc(m.type)}</span></span><span><b>${esc(m.n)}</b><span class="row tight" style="margin:2px 0"><span class="info-tag">${catShort(m.cat)}</span>${bp ? `<span class="info-tag mono">${bp}</span>` : ''}${acc ? `<span class="info-tag mono">${acc}</span>` : ''}</span><span class="small muted">${esc((m.shortDesc || '').slice(0, 85))}</span></span></button>`;
+  }
+  function abilityCard(a) {
+    return `<button class="dbcard" data-act="db-open-ability" data-n="${esc(a.n)}"><span class="info-db-badge"><span class="tag cyan">Abil</span></span><span><b>${esc(a.n)}</b><span class="small muted" style="display:block">${a.users.length} legal Pokémon</span><span class="small muted">${esc((a.shortDesc || '').slice(0, 85))}</span></span></button>`;
   }
 
+  function countLabel(n) {
+    if (Q.kind === 'item') return `${n} ${n === 1 ? 'item' : 'items'}`;
+    if (Q.kind === 'move') return `${n} ${n === 1 ? 'move' : 'moves'}`;
+    if (Q.kind === 'ability') return `${n} ${n === 1 ? 'ability' : 'abilities'}`;
+    return `${n} Pokémon`;
+  }
   function results() {
     const list = DexDB.search(A.db, Q.q, Q);
     const shown = list.slice(0, Q.limit);
-    const html = shown.map(Q.kind === 'item' ? itemCard : speciesCard).join('') || '<div class="muted">Nothing matches. Try fewer words, or clear a filter.</div>';
+    const fn = Q.kind === 'item' ? itemCard : Q.kind === 'move' ? moveCard : Q.kind === 'ability' ? abilityCard : speciesCard;
+    const html = shown.map(fn).join('') || '<div class="muted">Nothing matches. Try fewer words, or clear a filter.</div>';
     return { count: list.length, html: html + (list.length > shown.length ? `<button class="btn" data-act="db-more">Show ${Math.min(48, list.length - shown.length)} more</button>` : '') };
   }
-  UI.dbRefresh = () => { const r = results(); const g = $('db-grid'); if (g) { g.innerHTML = r.html; Sprites.enhance(g); } const c = $('db-count'); if (c) c.textContent = `${r.count} ${Q.kind === 'item' ? (r.count === 1 ? 'item' : 'items') : 'Pokémon'}`; };
+  UI.dbRefresh = () => { const r = results(); const g = $('db-grid'); if (g) { g.innerHTML = r.html; Sprites.enhance(g); } const c = $('db-count'); if (c) c.textContent = countLabel(r.count); };
 
   UI.views.db = () => {
     const db = A.db; const r = results();
@@ -34,38 +50,57 @@
     return `<div class="stack">
 <div class="row spread"><h2>Database</h2><div class="row tight"><span class="pill gold" title="Regulation set, data date and patch count">${esc(db.label)}</span><button class="btn small" data-act="patch-open">Patch console</button></div></div>
 <div class="card flat stack">
- <div class="omni"><input type="search" id="omni" placeholder="Search: name, type, ability, item, role, speed tier" value="${esc(Q.q)}" data-inp="db-q" aria-label="Search the database" autocomplete="off"></div>
- <div class="row tight"><button class="chip-btn" aria-pressed="${Q.kind === 'pokemon'}" data-act="db-kind" data-k="pokemon">Pokémon</button><button class="chip-btn" aria-pressed="${Q.kind === 'item'}" data-act="db-kind" data-k="item">Items</button><span class="muted small" id="db-count" style="margin-left:6px">${r.count} ${Q.kind === 'item' ? 'items' : 'Pokémon'}</span></div>
- ${Q.kind === 'pokemon' ? `<div class="facets">${typeBtns}</div><div class="row">${sel('db-role', 'Role', db.roles.map(x => ({ v: x, l: x })), Q.role)}${sel('db-tier', 'Usage tier', db.tiers.map(x => ({ v: x, l: x + ' tier' })), Q.tier)}${sel('db-speed', 'Speed tier', db.speedTiers.map(x => ({ v: x.k, l: x.label })), Q.speed)}</div>` : ''}
+ <div class="omni"><input type="search" id="omni" placeholder="Search: name, type, ability, move, item, effect" value="${esc(Q.q)}" data-inp="db-q" aria-label="Search the database" autocomplete="off"></div>
+ <div class="row tight"><button class="chip-btn" aria-pressed="${Q.kind === 'pokemon'}" data-act="db-kind" data-k="pokemon">Pokémon</button><button class="chip-btn" aria-pressed="${Q.kind === 'item'}" data-act="db-kind" data-k="item">Items</button><button class="chip-btn" aria-pressed="${Q.kind === 'move'}" data-act="db-kind" data-k="move">Moves</button><button class="chip-btn" aria-pressed="${Q.kind === 'ability'}" data-act="db-kind" data-k="ability">Abilities</button><span class="muted small" id="db-count" style="margin-left:6px">${countLabel(r.count)}</span></div>
+ ${(Q.kind === 'pokemon' || Q.kind === 'move') ? `<div class="facets">${typeBtns}</div>` : ''}
+ ${Q.kind === 'pokemon' ? `<div class="row">${sel('db-role', 'Role', db.roles.map(x => ({ v: x, l: x })), Q.role)}${sel('db-tier', 'Usage tier', db.tiers.map(x => ({ v: x, l: x + ' tier' })), Q.tier)}${sel('db-speed', 'Speed tier', db.speedTiers.map(x => ({ v: x.k, l: x.label })), Q.speed)}</div>` : ''}
+ ${Q.kind === 'move' ? `<div class="row">${sel('db-cat', 'Category', [{ v: 'Physical', l: 'Physical' }, { v: 'Special', l: 'Special' }, { v: 'Status', l: 'Status' }], Q.cat)}</div>` : ''}
 </div>
 <div class="dbgrid" id="db-grid">${r.html}</div>
-<div class="muted small">Usage tiers: S is 25% of teams or more, A 10%, B 4%, C 1%. Speed tiers come from base Speed. Roles are read from the moves and abilities Pokémon usually run.</div>
+<div class="muted small">Usage tiers: S is 25% of teams or more, A 10%, B 4%, C 1%. Speed tiers come from base Speed. Tap any move, item or ability for effects, STAB, type matchups and full rules.</div>
 </div>`;
   };
 
   // ---------- inspector ----------
-  function openSpecies(name) {
+  function openSpecies(name, opts) {
     const s = A.db.byName.get(name); if (!s) return;
+    const I = UI.Info;
+    if (!opts || !opts.fromInfo) { if (I && I.navStack) I.navStack.length = 0; }
+    const back = (I && I.navStack && I.navStack.length) ? I.navStack[I.navStack.length - 1] : null;
+    const backBtn = back ? `<button type="button" class="btn small info-back" data-act="info-back">← ${esc(back.label)}</button>` : '';
     const sp = s.speed;
     const monsAbove = A.db.species.filter(x => x.usage > 0).sort((a, b) => b.usage - a.usage).slice(0, 12);
     const outspeeds = monsAbove.filter(x => x.n !== s.n && sp.max > x.speed.max).length;
-    const megas = s.mg.map(m => `<div class="card flat" style="padding:8px 10px"><b>${esc(m.forme)}</b> <span class="muted small">via ${esc(m.stone)}</span><div class="row tight" style="margin:4px 0">${typeChips(m.types)}</div><div class="small muted">${esc((m.abilities || []).join(', '))} · BST ${m.b.reduce((a, b) => a + b, 0)}</div></div>`).join('');
-    const moves = s.topMoves.length ? s.topMoves.map(m => `<span class="tag">${esc(m.n)} ${m.p}%</span>`).join(' ') : '<span class="muted small">No usage data yet.</span>';
-    const items = s.topItems.length ? s.topItems.map(i => `<span class="row tight" style="display:inline-flex">${Sprites.item(i.n, { size: 24 })}<span class="small">${esc(i.n)} ${i.p}%</span></span>`).join(' ') : '<span class="muted small">No usage data yet.</span>';
-    UI.dialog(`<div class="row" style="align-items:flex-start;flex-wrap:nowrap">${Sprites.mon(s.n, { size: 84, types: s.t, base: s.b })}<div class="grow"><h2 style="font-size:30px">${esc(s.n)}</h2><div class="row tight" style="margin:4px 0">${typeChips(s.t)} ${tierBadge(s.tier)}${s.patched ? ' <span class="tag gold">patched</span>' : ''}</div><div class="small muted">${esc(s.a.join(' · '))}</div></div></div>
+    const isStabMove = (mn) => {
+      if (!I) return false;
+      const mx = I.moveObj(mn); if (!mx) return false;
+      const st = I.stabInfo(mx, s.n);
+      return !!(st && st.hasBase);
+    };
+    const mvChip = (mn, p) => {
+      const stab = isStabMove(mn);
+      return `<button type="button" class="tag info-tag-btn${stab ? ' stab' : ''}" data-act="db-sp-info" data-kind="move" data-n="${esc(mn)}" data-sp="${esc(s.n)}" title="View move details">${esc(mn)}${stab ? ' ★' : ''}${p != null ? ' ' + p + '%' : ''}</button>`;
+    };
+    const megas = s.mg.map(m => `<div class="card flat" style="padding:8px 10px"><b>${esc(m.forme)}</b> <span class="muted small">via <button type="button" class="info-lnk" data-act="db-sp-info" data-kind="item" data-n="${esc(m.stone)}" data-sp="${esc(s.n)}">${esc(m.stone)}</button></span><div class="row tight" style="margin:4px 0">${typeChips(m.types)}</div><div class="small muted">${(m.abilities || []).map(a => `<button type="button" class="info-lnk" data-act="db-sp-info" data-kind="ability" data-n="${esc(a)}" data-sp="${esc(s.n)}">${esc(a)}</button>`).join(', ')} · BST ${m.b.reduce((a, b) => a + b, 0)}</div></div>`).join('');
+    const moves = s.topMoves.length ? s.topMoves.map(m => mvChip(m.n, m.p)).join(' ') : '<span class="muted small">No usage data yet.</span>';
+    const items = s.topItems.length ? s.topItems.map(i => `<button type="button" class="chip-btn info-item-chip" data-act="db-sp-info" data-kind="item" data-n="${esc(i.n)}" data-sp="${esc(s.n)}">${Sprites.item(i.n, { size: 22 })}<span class="small">${esc(i.n)} ${i.p}%</span></button>`).join(' ') : '<span class="muted small">No usage data yet.</span>';
+    const abLinks = s.a.map(a => `<button type="button" class="info-lnk" data-act="db-sp-info" data-kind="ability" data-n="${esc(a)}" data-sp="${esc(s.n)}">${esc(a)}</button>`).join(' · ');
+    UI.dialog(`${backBtn}<div class="row" style="align-items:flex-start;flex-wrap:nowrap;margin-top:${backBtn ? '8px' : '0'}">${Sprites.mon(s.n, { size: 84, types: s.t, base: s.b })}<div class="grow"><h2 style="font-size:30px">${esc(s.n)}</h2><div class="row tight" style="margin:4px 0">${typeChips(s.t)} ${tierBadge(s.tier)}${s.patched ? ' <span class="tag gold">patched</span>' : ''}</div><div class="small muted">${abLinks}</div></div></div>
 <div class="stack" style="margin-top:12px">
  <div>${statLines(s.b)}<div class="small muted" style="margin-top:4px">Base stat total ${s.bst}</div></div>
  <div class="row tight">${s.roles.map(r => `<span class="tag cyan">${esc(r)}</span>`).join('')}</div>
  <div class="card flat"><b>Speed tier: ${esc(sp.tier.label)}</b><div class="mono small" style="margin-top:4px">${sp.min} (0 SP, minus) · ${sp.max} (32 SP) · ${sp.plus} (32 SP, plus nature)</div><div class="small muted">Outspeeds ${outspeeds} of the 12 most used Pokémon at 32 SP and a neutral nature. Under Tailwind: ${sp.max * 2}.</div></div>
  ${megas ? `<div><div class="small muted" style="margin-bottom:4px">MEGA FORMS</div>${megas}</div>` : ''}
- <div><div class="small muted" style="margin-bottom:4px">COMMON ITEMS</div>${items}</div>
- <div><div class="small muted" style="margin-bottom:4px">COMMON MOVES</div>${moves}</div>
- <details class="ex"><summary>Full legal movepool (${s.m.length})</summary><div class="row tight" style="margin-top:6px">${s.m.map(m => `<span class="tag">${esc(m)}</span>`).join('')}</div></details>
+ <div><div class="small muted" style="margin-bottom:4px">COMMON ITEMS</div><div class="row tight">${items}</div></div>
+ <div><div class="small muted" style="margin-bottom:4px">COMMON MOVES (★ = STAB)</div><div class="row tight">${moves}</div></div>
+ <details class="ex"><summary>Full legal movepool (${s.m.length})</summary><div class="row tight" style="margin-top:6px">${s.m.map(m => mvChip(m, null)).join('')}</div></details>
  ${s.patched ? '<div class="tip">This entry comes from a patch. Its stats, types, abilities and moves also feed the simulator.</div>' : ''}
  <div class="row"><button class="btn primary" data-act="db-add" data-n="${esc(s.n)}">Add to a team</button><button class="btn" data-act="db-pin" data-n="${esc(s.n)}">${((Store.prefs.pinned || []).includes(s.n)) ? 'Unpin threat' : 'Pin as threat'}</button><button class="btn" data-act="dlg-close">Close</button></div>
 </div>`, (h) => Sprites.enhance(h));
   }
   function openItem(name) {
+    const I = UI.Info;
+    if (I) { I.open('item', name); return; }
     const i = A.db.itemByName.get(name); if (!i) return;
     UI.dialog(`<div class="row" style="flex-wrap:nowrap">${Sprites.item(i.n, { size: 64 })}<div class="grow"><h2 style="font-size:28px">${esc(i.n)}</h2>${i.mega ? '<span class="tag gold">Mega Stone</span>' : ''}</div></div>
 <p style="margin-top:10px">${esc(i.desc || 'No description in the data.')}</p>
@@ -73,6 +108,8 @@ ${i.megaOf ? `<p class="small muted">Lets ${esc(i.megaOf)} Mega Evolve.</p>` : '
 ${i.users.length ? `<div class="small muted" style="margin-bottom:4px">USED BY</div><div class="row tight">${i.users.map(u => `<button class="chip-btn" data-act="db-open" data-n="${esc(u.n)}">${esc(u.n)}${u.p ? ' ' + u.p + '%' : ''}</button>`).join('')}</div>` : ''}
 <div class="row" style="margin-top:12px"><button class="btn" data-act="dlg-close">Close</button></div>`, (h) => Sprites.enhance(h));
   }
+  UI.dbOpenSpecies = openSpecies;
+  UI.dbOpenItem = openItem;
 
   // ---------- add or swap into a team ----------
   function placeDialog(name) {
@@ -126,7 +163,14 @@ ${i.users.length ? `<div class="small muted" style="margin-bottom:4px">USED BY</
   Object.assign(UI.actions, {
     'db-open': (el) => openSpecies(el.dataset.n),
     'db-open-item': (el) => openItem(el.dataset.n),
-    'db-kind': (el) => { Q.kind = el.dataset.k; Q.limit = 48; Q.type = Q.role = Q.tier = Q.speed = ''; UI.rerender(true); },
+    'db-open-move': (el) => UI.Info && UI.Info.open('move', el.dataset.n),
+    'db-open-ability': (el) => UI.Info && UI.Info.open('ability', el.dataset.n),
+    'db-sp-info': (el, ev) => {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      const sp = el.dataset.sp;
+      if (UI.Info) UI.Info.open(el.dataset.kind, el.dataset.n, { species: sp, backLabel: sp, backFn: () => openSpecies(sp, { fromInfo: true }) });
+    },
+    'db-kind': (el) => { Q.kind = el.dataset.k; Q.limit = 48; Q.type = Q.role = Q.tier = Q.speed = Q.cat = ''; UI.rerender(true); },
     'db-type': (el) => { Q.type = Q.type === el.dataset.t ? '' : el.dataset.t; Q.limit = 48; UI.rerender(true); },
     'db-more': () => { Q.limit += 48; UI.dbRefresh(); },
     'db-add': (el) => placeDialog(el.dataset.n),

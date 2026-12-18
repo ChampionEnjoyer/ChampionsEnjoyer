@@ -23,19 +23,20 @@
     const rows = t.sets.map(me => th.map(x => ({ out: Dmg.matchup(me, x.set, { weather: L.weather, terrain: L.terrain }), inn: Dmg.matchup(x.set, me, { weather: L.weather, terrain: L.terrain }) })));
     L.cache = { key, val: rows }; return rows;
   }
-  function dmgBar(m, you) {
+  function dmgBar(m, attacker, defender) {
     if (!m) return '<div class="dmg"><i class="ko-n" style="width:0"></i><em><span>No damaging move</span></em></div>';
     const w = Math.min(100, Math.round(m.max * 100));
-    return `<div class="dmg" title="${esc(m.name)} ${(m.min * 100).toFixed(1)} to ${(m.max * 100).toFixed(1)}% of max HP"><i class="ko-${Dmg.koClass(m)}" style="width:${w}%"></i><em><span>${esc(m.name)}</span><span>${(m.min * 100).toFixed(0)}–${(m.max * 100).toFixed(0)}%</span></em></div><div class="small muted" style="margin-top:1px">${esc(Dmg.koText(m))}${m.spread ? ' · spread' : ''}</div>`;
+    const badge = UI.Info ? UI.Info.labMoveBadge(m.name, attacker, defender) : '';
+    return `<div class="dmg" title="${esc(m.name)} ${(m.min * 100).toFixed(1)} to ${(m.max * 100).toFixed(1)}% of max HP"><i class="ko-${Dmg.koClass(m)}" style="width:${w}%"></i><em><span>${esc(m.name)}</span><span>${(m.min * 100).toFixed(0)}–${(m.max * 100).toFixed(0)}%</span></em></div><div class="info-lab-sub"><span class="small muted">${esc(Dmg.koText(m))}${m.spread ? ' · spread' : ''}</span>${badge}</div>`;
   }
   function damageHtml(t) {
     const th = threats(); const rows = computeDamage(t, th);
-    let h = '<div class="muted small">Each bar is the best damaging move at all 16 damage rolls, as a share of the target\'s full HP. Red can knock out in one hit, gold likely in two, cyan in three. Spread moves are shown as they hit two targets. Items like Focus Sash and berries are not counted. Threat sets are the most common set from the usage data.</div>';
+    let h = '<div class="muted small">Each bar is the best damaging move at all 16 damage rolls, as a share of the target\'s full HP. Red can knock out in one hit, gold likely in two, cyan in three. Spread moves are shown as they hit two targets. Items like Focus Sash and berries are not counted. Threat sets are the most common set from the usage data. Tap <b>i</b> on any move for effects, STAB, type chart and full rules.</div>';
     h += t.sets.map((me, i) => {
       const r = rows[i]; const ohko = r.filter(x => x.out.best && x.out.best.ohko >= 1).length; const ohkoMaybe = r.filter(x => x.out.best && x.out.best.ohko > 0).length; const hit = r.filter(x => x.inn.best && x.inn.best.ohko > 0).length;
       const form = Core.battleForm(me, false);
       return `<details class="card drawer-card" ${i === 0 ? 'open' : ''} style="padding:10px 12px"><summary style="cursor:pointer;display:flex;gap:10px;align-items:center;list-style:none">${Sprites.mon(me.species, { size: 40, types: form.types })}<span class="grow"><b style="font-family:var(--display);font-size:20px;letter-spacing:.04em;text-transform:uppercase">${esc(me.species)}</b><span class="small muted" style="display:block">Can OHKO ${ohkoMaybe} of ${th.length} threats (${ohko} for sure) · ${hit} of them can OHKO it</span></span></summary>
-<div style="margin-top:8px">${th.map((x, j) => `<div class="mrow"><div class="who">${Sprites.mon(x.n, { size: 26, types: (A.db.byName.get(x.n) || { t: [] }).t })}<span>${esc(x.n)}${x.pinned ? ' ★' : ''}</span></div><div class="pair"><div><div class="lbl">${esc(me.species)} hits</div>${dmgBar(r[j].out.best)}</div><div><div class="lbl">It hits back</div>${dmgBar(r[j].inn.best)}</div></div></div>`).join('')}</div></details>`;
+<div style="margin-top:8px">${th.map((x, j) => `<div class="mrow"><div class="who">${Sprites.mon(x.n, { size: 26, types: (A.db.byName.get(x.n) || { t: [] }).t })}<span>${esc(x.n)}${x.pinned ? ' ★' : ''}</span></div><div class="pair"><div><div class="lbl">${esc(me.species)} hits</div>${dmgBar(r[j].out.best, me, x.set)}</div><div><div class="lbl">It hits back</div>${dmgBar(r[j].inn.best, x.set, me)}</div></div></div>`).join('')}</div></details>`;
     }).join('');
     return h;
   }
