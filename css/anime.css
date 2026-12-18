@@ -314,3 +314,8 @@ details.ex[open] > div { max-height: 240px; overflow-y: auto; padding: 8px; bord
 .dialog, .cb { border-color: var(--line-2); box-shadow: inset 0 3px 0 var(--hot); }
 
 @media (prefers-reduced-motion: reduce) { .side, header.top, .card, .btn, .tab, .tnav a { transition: none !important; animation: none !important; } }
+/* Sets editor header sprites */
+.setcard > .sethead { flex-wrap: nowrap; align-items: center; gap: 10px; }
+.setcard > .sethead > .sethead-id { flex: 1 1 auto; min-width: 0; align-items: center; }
+.setcard > .sethead > .btn { flex: none; align-self: center; margin-left: auto; }
+.sethead-id > .sprite { flex: none; }
