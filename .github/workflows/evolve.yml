@@ -1,0 +1,78 @@
+name: Evolve or tournament (background run)
+
+# Manual only: open the Actions tab, pick "Evolve or tournament (background run)", press "Run workflow".
+# The team comes from evolve-input.txt in the repository root. Nothing is committed back; results are in the run
+# summary and in the downloadable artifact at the bottom of the run page.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "evolve = search for small improvements; tournament = broader elimination search"
+        type: choice
+        options: [evolve, tournament]
+        default: evolve
+      budget:
+        description: "Depth. evolve: quick, standard, thorough. tournament: sprint, focused, rigorous. It must match the mode."
+        type: choice
+        options: [quick, standard, thorough, sprint, focused, rigorous]
+        default: standard
+      star:
+        description: "Star Pokémon that must stay on the team and be picked often (species name, blank for none)"
+        type: string
+        required: false
+        default: ""
+      share:
+        description: "Minimum share of games the star is picked in, in percent (10 to 100)"
+        type: string
+        required: false
+        default: "35"
+      allow_swap:
+        description: "Allow the search to swap a Pokémon for a different one"
+        type: boolean
+        default: true
+      field:
+        description: "Optional: play against only the top N meta teams (blank = all). Useful for a quick test of the workflow."
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Run the search
+        # Inputs reach the script as environment variables, never pasted into the shell command.
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_BUDGET: ${{ inputs.budget }}
+          INPUT_STAR: ${{ inputs.star }}
+          INPUT_SHARE: ${{ inputs.share }}
+          INPUT_ALLOW_SWAP: ${{ inputs.allow_swap }}
+          INPUT_FIELD: ${{ inputs.field }}
+          # The script stops itself 10 minutes before the job limit so it can still write and upload what it has.
+          DEADLINE_MIN: "110"
+        run: node scripts/run-evolve.js --out evolve-out
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: evolve-result-${{ github.run_id }}
+          path: evolve-out/
+          if-no-files-found: warn
+          retention-days: 30
