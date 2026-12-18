@@ -258,7 +258,12 @@
   document.addEventListener('click', (ev) => {
     const el = ev.target.closest('[data-act]'); if (!el) return;
     const fn = UI.actions[el.dataset.act]; if (!fn) return;
-    ev.preventDefault && el.tagName !== 'INPUT' && el.tagName !== 'SELECT' && el.tagName !== 'TEXTAREA' && ev.preventDefault();
+    // the dialog backdrop only reacts to clicks on itself; clicks inside the dialog must keep their native behaviour
+    if (el.dataset.act === 'dlg-bg' && ev.target !== el) return;
+    // a native control inside a larger clickable area (a <summary>, label or link) keeps its own behaviour, so <details> can open
+    const nat = ev.target.closest && ev.target.closest('summary,label,a[href],input,select,textarea');
+    const native = nat && nat !== el && el.contains(nat);
+    if (!native && el.tagName !== 'INPUT' && el.tagName !== 'SELECT' && el.tagName !== 'TEXTAREA') ev.preventDefault();
     fn(el, ev);
   });
   document.addEventListener('keydown', (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches && ev.target.matches('[role=button][data-act]')) { ev.preventDefault(); ev.target.click(); } if (ev.key === 'Escape') UI.closeDialog(); });
