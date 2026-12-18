@@ -1,12 +1,13 @@
 /* Phase B: per-tab anime art and tactical polish. Loaded AFTER app.css, so nothing in app.css needs to change.
    Image paths are relative to THIS file (css/), so ../assets/ resolves to <site root>/assets/ on any sub-path.
    body[data-view] is set by js/ui.js (renderTop): home | db | lab | replay. Team and Evolve screens count as home.
-   Tuning banner height: adjust --bh below (middle value scales with screen width). */
+   Tuning banner height: adjust --bh on :root below. */
+
+:root { --bh: clamp(185px, 19.5vw, 280px); }
 
 /* ---------- 1. header banner ---------- */
-/* Layer 1 (full width): dimmed atmospheric wash of the same banner spanning edge-to-edge */
+/* Layer 1 (full width): calm sky/mist/storm wash zoomed to the far-left edge so the hero never doubles/ghosts */
 header.top {
-  --bh: clamp(185px, 19.5vw, 280px);
   position: relative; /* lets the taller hero banner scroll away instead of blocking content */
   z-index: 2;
   display: flex;
@@ -16,29 +17,29 @@ header.top {
   overflow: hidden;
   background-color: #090B10;
   background-image:
-    linear-gradient(90deg, rgba(9, 11, 16, .88) 0%, rgba(9, 11, 16, .72) 55%, rgba(9, 11, 16, .82) 100%),
+    linear-gradient(90deg, rgba(9, 11, 16, .88) 0%, rgba(9, 11, 16, .66) 52%, rgba(9, 11, 16, .42) 100%),
     linear-gradient(180deg, rgba(9, 11, 16, .48) 0%, rgba(9, 11, 16, .16) 48%, rgba(9, 11, 16, .92) 100%),
     url(../assets/banner-teams.jpeg);
-  background-size: 100% 100%, 100% 100%, cover;
-  background-position: 0 0, 0 0, center 35%;
+  background-size: 100% 100%, 100% 100%, 240% auto;
+  background-position: 0 0, 0 0, 0% 35%;
   background-repeat: no-repeat;
   -webkit-backdrop-filter: none; backdrop-filter: none; /* blur lags on iPad WebKit */
 }
 body[data-view="db"] header.top {
   background-image:
-    linear-gradient(90deg, rgba(9, 11, 16, .88) 0%, rgba(9, 11, 16, .72) 55%, rgba(9, 11, 16, .82) 100%),
+    linear-gradient(90deg, rgba(9, 11, 16, .88) 0%, rgba(9, 11, 16, .66) 52%, rgba(9, 11, 16, .42) 100%),
     linear-gradient(180deg, rgba(9, 11, 16, .48) 0%, rgba(9, 11, 16, .16) 48%, rgba(9, 11, 16, .92) 100%),
     url(../assets/banner-db.jpeg);
 }
 body[data-view="lab"] header.top {
   background-image:
-    linear-gradient(90deg, rgba(9, 11, 16, .88) 0%, rgba(9, 11, 16, .72) 55%, rgba(9, 11, 16, .82) 100%),
+    linear-gradient(90deg, rgba(9, 11, 16, .88) 0%, rgba(9, 11, 16, .66) 52%, rgba(9, 11, 16, .42) 100%),
     linear-gradient(180deg, rgba(9, 11, 16, .48) 0%, rgba(9, 11, 16, .16) 48%, rgba(9, 11, 16, .92) 100%),
     url(../assets/banner-lab.jpeg);
 }
 body[data-view="replay"] header.top {
   background-image:
-    linear-gradient(90deg, rgba(9, 11, 16, .88) 0%, rgba(9, 11, 16, .72) 55%, rgba(9, 11, 16, .82) 100%),
+    linear-gradient(90deg, rgba(9, 11, 16, .88) 0%, rgba(9, 11, 16, .66) 52%, rgba(9, 11, 16, .42) 100%),
     linear-gradient(180deg, rgba(9, 11, 16, .48) 0%, rgba(9, 11, 16, .16) 48%, rgba(9, 11, 16, .92) 100%),
     url(../assets/banner-replay.jpeg);
 }
@@ -99,7 +100,7 @@ header.top .wrap {
 .tnav a[aria-current=page] { text-shadow: none; box-shadow: 0 0 16px rgba(0, 240, 255, .3); }
 
 @media (max-width: 699.98px) {
-  header.top { --bh: 165px; }
+  :root { --bh: 165px; }
   header.top::before {
     width: 100%;
     left: 0;
@@ -132,22 +133,28 @@ header.top .wrap {
   }
 }
 
-/* ---------- 2. side-gutter art (two fixed, click-through panels behind the content) ---------- */
+/* ---------- 2. side-gutter art (full uncropped 9:16 framed poster cards, click-through) ---------- */
 main.wrap { position: relative; z-index: 1; }
-.side { display: none; position: fixed; top: 0; bottom: 0; z-index: 0; pointer-events: none; overflow: hidden; contain: strict;
-  background-color: #0B0F18; background-repeat: no-repeat; background-size: cover; background-position: center top; }
-.side-l { left: 0; background-image: url(../assets/side-ash.jpeg); }
-.side-r { right: 0; background-image: url(../assets/side-gary.jpeg); }
-.side::before { content: ''; position: absolute; inset: 0; background: rgba(6, 8, 12, .2); }
-.side::after { content: ''; position: absolute; inset: 0; }
-.side-l::after { background:
-  linear-gradient(90deg, rgba(9, 11, 16, 0) 0%, rgba(9, 11, 16, .5) 55%, #090B10 100%),
-  linear-gradient(180deg, rgba(9, 11, 16, .9) 0, rgba(9, 11, 16, 0) 22%, rgba(9, 11, 16, 0) 62%, rgba(9, 11, 16, .94) 100%); }
-.side-r::after { background:
-  linear-gradient(270deg, rgba(9, 11, 16, 0) 0%, rgba(9, 11, 16, .5) 55%, #090B10 100%),
-  linear-gradient(180deg, rgba(9, 11, 16, .9) 0, rgba(9, 11, 16, 0) 22%, rgba(9, 11, 16, 0) 62%, rgba(9, 11, 16, .94) 100%); }
-.side-l::before { box-shadow: inset 3px 0 0 rgba(255, 59, 92, .5); }
-.side-r::before { box-shadow: inset -3px 0 0 rgba(255, 59, 92, .5); }
+.side {
+  display: none;
+  position: fixed;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  border: 1px solid var(--line-2);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .55);
+  background-color: #0B0F18;
+  background-repeat: no-repeat;
+  background-size: cover; /* zero cropping because the box itself locks to 9:16 */
+  background-position: center center;
+}
+.side-l { background-image: url(../assets/side-ash.jpeg); }
+.side-r { background-image: url(../assets/side-gary.jpeg); }
+
+/* subtle outer crimson speed-line only; no dark vignette obscuring the artwork */
+.side::before { content: ''; position: absolute; inset: 0; background: none; }
+.side-l::before { box-shadow: inset 3px 0 0 rgba(255, 59, 92, .7); }
+.side-r::before { box-shadow: inset -3px 0 0 rgba(255, 59, 92, .7); }
 
 body[data-view="db"] .side-l { background-image: url(../assets/side-lugia.jpeg); }
 body[data-view="db"] .side-r { background-image: url(../assets/side-gengar.jpeg); }
@@ -155,16 +162,61 @@ body[data-view="lab"] .side-l { background-image: url(../assets/side-gary.jpeg);
 body[data-view="lab"] .side-r { background-image: url(../assets/side-gengar.jpeg); }
 body[data-view="replay"] .side-l { background-image: url(../assets/side-ash.jpeg); }
 body[data-view="replay"] .side-r { background-image: url(../assets/side-lugia.jpeg); }
-body[data-view="lab"] .side::before { background: linear-gradient(180deg, rgba(2, 8, 14, .58), rgba(2, 8, 14, .7)), rgba(0, 240, 255, .07); }
-body[data-view="replay"] .side::before { background: linear-gradient(180deg, rgba(10, 4, 8, .58), rgba(10, 4, 8, .7)), rgba(255, 59, 92, .08); }
-body[data-view="lab"] .side-l::before { box-shadow: inset 3px 0 0 rgba(0, 240, 255, .5); } body[data-view="lab"] .side-r::before { box-shadow: inset -3px 0 0 rgba(0, 240, 255, .5); }
 
+/* lighter color grade on reused art so characters stay bright and readable */
+body[data-view="lab"] .side::before { background: rgba(2, 12, 20, .24); }
+body[data-view="replay"] .side::before { background: rgba(16, 4, 10, .24); }
+body[data-view="lab"] .side-l::before { box-shadow: inset 3px 0 0 rgba(0, 240, 255, .75); }
+body[data-view="lab"] .side-r::before { box-shadow: inset -3px 0 0 rgba(0, 240, 255, .75); }
+
+/* 11" iPad landscape (1100–1279px): slight trim on main.wrap so both full 9:16 posters fit cleanly */
+@media (min-width: 1100px) and (max-width: 1279.98px) and (orientation: landscape) {
+  main.wrap { max-width: 860px; }
+  .side {
+    --sw: calc((100vw - 860px) / 2 - 12px);
+    --sw-hcap: calc((100vh - var(--bh) - 32px) * 0.5625);
+    --aw: min(var(--sw), var(--sw-hcap));
+    --ah: calc(var(--aw) * 16 / 9);
+    display: block;
+    width: var(--aw);
+    height: var(--ah);
+    top: max(calc(var(--bh) + 16px), calc(50vh - var(--ah) / 2));
+  }
+  .side-l { left: 6px; }
+  .side-r { right: 6px; }
+}
+/* 13" iPad landscape / small laptops (1280–1399px) */
+@media (min-width: 1280px) and (max-width: 1399.98px) and (orientation: landscape) {
+  main.wrap { max-width: 940px; }
+  .side {
+    --sw: calc((100vw - 940px) / 2 - 16px);
+    --sw-hcap: calc((100vh - var(--bh) - 32px) * 0.5625);
+    --aw: min(var(--sw), var(--sw-hcap));
+    --ah: calc(var(--aw) * 16 / 9);
+    display: block;
+    width: var(--aw);
+    height: var(--ah);
+    top: max(calc(var(--bh) + 16px), calc(50vh - var(--ah) / 2));
+  }
+  .side-l { left: 8px; }
+  .side-r { right: 8px; }
+}
+/* wide desktop (1400px+): full 1040px main grid with large framed side posters */
 @media (min-width: 1400px) and (orientation: landscape) {
-  .side { display: block; width: min(calc((100vw - 1040px) / 2 + 56px), 540px); }
+  .side {
+    --sw: min(calc((100vw - 1040px) / 2 - 20px), 340px);
+    --sw-hcap: calc((100vh - var(--bh) - 36px) * 0.5625);
+    --aw: min(var(--sw), var(--sw-hcap));
+    --ah: calc(var(--aw) * 16 / 9);
+    display: block;
+    width: var(--aw);
+    height: var(--ah);
+    top: max(calc(var(--bh) + 18px), calc(50vh - var(--ah) / 2));
+  }
+  .side-l { left: 10px; }
+  .side-r { right: 10px; }
 }
-@media (min-width: 1100px) and (max-width: 1399.98px) and (orientation: landscape) {
-  .side { display: block; width: calc((100vw - 1040px) / 2); opacity: .8; }
-}
+/* portrait and narrow screens: no side art at all */
 @media (max-width: 1099.98px), (orientation: portrait) { .side { display: none !important; } }
 
 /* ---------- 3. tactical polish ---------- */
@@ -178,4 +230,9 @@ body[data-view="lab"] .side-l::before { box-shadow: inset 3px 0 0 rgba(0, 240, 2
     linear-gradient(180deg, rgba(23, 29, 44, .62), rgba(17, 21, 32, .96) 38%); }
 .card.flat { background: var(--surface); }
 .card.threat { border-color: rgba(255, 59, 92, .55); } .card.win { border-color: rgba(255, 184, 0, .55); }
-.team-card:hover, .dbcard:hover { border-color: var(--cyan); box-shadow: inset 0 0 0 1px rgba(0, 240, 255, .35
+.team-card:hover, .dbcard:hover { border-color: var(--cyan); box-shadow: inset 0 0 0 1px rgba(0, 240, 255, .35); }
+.btn.primary { box-shadow: 0 0 14px rgba(0, 240, 255, .22); }
+.btn.danger:hover { box-shadow: 0 0 12px rgba(255, 59, 92, .25); }
+.tab[aria-selected=true] { text-shadow: 0 0 12px rgba(0, 240, 255, .35); }
+.pill, .tag, .monchip, .chip-btn { border-width: 1px; }
+.tile { border-left-width: 3px; background: linear-gradient(90deg, rgba(0, 240, 255, .05), transparent 60%), var(--surface-2);
