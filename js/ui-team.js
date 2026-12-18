@@ -55,7 +55,8 @@
     const total = Core.spTotal(s); const over = total > 66;
     const abilities = sp ? sp.a : [s.ability];
         const spIn = Core.STATS.map(k => `<label class="f"><span>${Core.STAT_LABEL[k]}</span><input type="number" min="0" max="32" inputmode="numeric" value="${(s.evs && s.evs[k]) || 0}" data-chg="sp" data-i="${i}" data-k="${k}" id="sp-${i}-${k}"></label>`).join('');
-    return `<div class="card setcard" id="set-${i}"><div class="row spread"><div class="row tight"><b style="font-family:var(--display);font-size:17px">${esc(s.species)}</b>${UI.typeChips(f.types)}${mg ? `<span class="pill accent">Mega ${esc(mg.forme)} · ${esc(mg.types.join('/'))} · ${esc(mg.abilities[0])}</span>` : ''}${t.star === i ? '<span class="pill gold">★ star</span>' : ''}</div><button class="btn small danger" data-act="rm-mon" data-i="${i}" ${t.sets.length <= 4 ? 'disabled' : ''}>Remove</button></div>
+    const spr = globalThis.Sprites ? Sprites.mon(s.species, { size: 36, types: f.types && f.types.length ? f.types : undefined }) : '';
+    return `<div class="card setcard" id="set-${i}"><div class="row spread sethead"><div class="row tight sethead-id">${spr}<b style="font-family:var(--display);font-size:17px">${esc(s.species)}</b>${UI.typeChips(f.types)}${mg ? `<span class="pill accent">Mega ${esc(mg.forme)} · ${esc(mg.types.join('/'))} · ${esc(mg.abilities[0])}</span>` : ''}${t.star === i ? '<span class="pill gold">★ star</span>' : ''}</div><button class="btn small danger" data-act="rm-mon" data-i="${i}" ${t.sets.length <= 4 ? 'disabled' : ''}>Remove</button></div>
 <div class="setgrid">
  ${UI.comboField('species-' + i, 'Pokémon', 'species', i, null, s.species)}
  ${UI.comboField('item-' + i, 'Item', 'item', i, null, s.item)}
