@@ -107,6 +107,7 @@
   function softRender() { renderTop(); renderRunBar(); if (A.route.v === 'home' && A.ready && !document.activeElement.closest('#app input, #app textarea')) { $('app').innerHTML = homeHtml(); } }
   function renderTop() {
     const nv = A.route.v === 'team' || A.route.v === 'evolve' ? 'home' : A.route.v;
+    document.body.dataset.view = nv;
     document.querySelectorAll('#tnav a').forEach(a => { if (a.dataset.nav === nv) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     const s = Store; const t = $('topstatus'); if (!t) return;
     const cloud = s.mode === 'cloud';
