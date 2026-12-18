@@ -4,8 +4,9 @@
    Tuning banner height: adjust --bh below (middle value scales with screen width). */
 
 /* ---------- 1. header banner ---------- */
+/* Layer 1 (full width): dimmed atmospheric wash of the same banner spanning edge-to-edge */
 header.top {
-  --bh: clamp(180px, 19vw, 250px);
+  --bh: clamp(185px, 19.5vw, 280px);
   position: relative; /* lets the taller hero banner scroll away instead of blocking content */
   z-index: 2;
   display: flex;
@@ -14,44 +15,73 @@ header.top {
   padding: 0;
   overflow: hidden;
   background-color: #090B10;
-  background-image: repeating-linear-gradient(135deg, rgba(0, 240, 255, .025) 0 12px, transparent 12px 24px);
+  background-image:
+    linear-gradient(90deg, rgba(9, 11, 16, .88) 0%, rgba(9, 11, 16, .72) 55%, rgba(9, 11, 16, .82) 100%),
+    linear-gradient(180deg, rgba(9, 11, 16, .48) 0%, rgba(9, 11, 16, .16) 48%, rgba(9, 11, 16, .92) 100%),
+    url(../assets/banner-teams.jpeg);
+  background-size: 100% 100%, 100% 100%, cover;
+  background-position: 0 0, 0 0, center 35%;
+  background-repeat: no-repeat;
   -webkit-backdrop-filter: none; backdrop-filter: none; /* blur lags on iPad WebKit */
 }
+body[data-view="db"] header.top {
+  background-image:
+    linear-gradient(90deg, rgba(9, 11, 16, .88) 0%, rgba(9, 11, 16, .72) 55%, rgba(9, 11, 16, .82) 100%),
+    linear-gradient(180deg, rgba(9, 11, 16, .48) 0%, rgba(9, 11, 16, .16) 48%, rgba(9, 11, 16, .92) 100%),
+    url(../assets/banner-db.jpeg);
+}
+body[data-view="lab"] header.top {
+  background-image:
+    linear-gradient(90deg, rgba(9, 11, 16, .88) 0%, rgba(9, 11, 16, .72) 55%, rgba(9, 11, 16, .82) 100%),
+    linear-gradient(180deg, rgba(9, 11, 16, .48) 0%, rgba(9, 11, 16, .16) 48%, rgba(9, 11, 16, .92) 100%),
+    url(../assets/banner-lab.jpeg);
+}
+body[data-view="replay"] header.top {
+  background-image:
+    linear-gradient(90deg, rgba(9, 11, 16, .88) 0%, rgba(9, 11, 16, .72) 55%, rgba(9, 11, 16, .82) 100%),
+    linear-gradient(180deg, rgba(9, 11, 16, .48) 0%, rgba(9, 11, 16, .16) 48%, rgba(9, 11, 16, .92) 100%),
+    url(../assets/banner-replay.jpeg);
+}
+
+/* Layer 2 (right side): crisp, uncropped 21:9 hero artwork feathered seamlessly into Layer 1 */
 header.top::before {
   content: '';
   position: absolute;
-  top: 0; right: 0; bottom: 0;
-  width: min(100%, calc(var(--bh) * 2.34)); /* keeps full 21:9 framing on iPad & desktop */
+  top: 0; right: 0; bottom: 0; left: auto; /* overrides left: 0 / inset: 0 from app.css */
+  width: min(100%, calc(var(--bh) * 2.34));
   height: 100%;
+  margin: 0;
+  padding: 0;
+  transform: none;
+  opacity: 1;
   z-index: 0;
   pointer-events: none;
-  background-color: #090B10;
+  background-color: transparent;
   background-image:
-    linear-gradient(90deg, #090B10 0%, rgba(9, 11, 16, .68) 14%, rgba(9, 11, 16, 0) 34%),
-    linear-gradient(180deg, rgba(9, 11, 16, .45) 0%, rgba(9, 11, 16, 0) 22%, rgba(9, 11, 16, 0) 68%, rgba(9, 11, 16, .22) 84%, rgba(9, 11, 16, .84) 100%),
+    linear-gradient(180deg, rgba(9, 11, 16, .42) 0%, rgba(9, 11, 16, 0) 24%, rgba(9, 11, 16, 0) 70%, rgba(9, 11, 16, .24) 85%, rgba(9, 11, 16, .86) 100%),
     url(../assets/banner-teams.jpeg);
-  background-size: 100% 100%, 100% 100%, cover;
-  background-position: 0 0, 0 0, right center;
+  background-size: 100% 100%, cover;
+  background-position: 0 0, right center;
   background-repeat: no-repeat;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, .65) 16%, #000 28%, #000 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, .65) 16%, #000 28%, #000 100%);
 }
 body[data-view="db"] header.top::before {
   background-image:
-    linear-gradient(90deg, #090B10 0%, rgba(9, 11, 16, .68) 14%, rgba(9, 11, 16, 0) 34%),
-    linear-gradient(180deg, rgba(9, 11, 16, .45) 0%, rgba(9, 11, 16, 0) 22%, rgba(9, 11, 16, 0) 68%, rgba(9, 11, 16, .22) 84%, rgba(9, 11, 16, .84) 100%),
+    linear-gradient(180deg, rgba(9, 11, 16, .42) 0%, rgba(9, 11, 16, 0) 24%, rgba(9, 11, 16, 0) 70%, rgba(9, 11, 16, .24) 85%, rgba(9, 11, 16, .86) 100%),
     url(../assets/banner-db.jpeg);
 }
 body[data-view="lab"] header.top::before {
   background-image:
-    linear-gradient(90deg, #090B10 0%, rgba(9, 11, 16, .68) 14%, rgba(9, 11, 16, 0) 34%),
-    linear-gradient(180deg, rgba(9, 11, 16, .45) 0%, rgba(9, 11, 16, 0) 22%, rgba(9, 11, 16, 0) 68%, rgba(9, 11, 16, .22) 84%, rgba(9, 11, 16, .84) 100%),
+    linear-gradient(180deg, rgba(9, 11, 16, .42) 0%, rgba(9, 11, 16, 0) 24%, rgba(9, 11, 16, 0) 70%, rgba(9, 11, 16, .24) 85%, rgba(9, 11, 16, .86) 100%),
     url(../assets/banner-lab.jpeg);
 }
 body[data-view="replay"] header.top::before {
   background-image:
-    linear-gradient(90deg, #090B10 0%, rgba(9, 11, 16, .68) 14%, rgba(9, 11, 16, 0) 34%),
-    linear-gradient(180deg, rgba(9, 11, 16, .45) 0%, rgba(9, 11, 16, 0) 22%, rgba(9, 11, 16, 0) 68%, rgba(9, 11, 16, .22) 84%, rgba(9, 11, 16, .84) 100%),
+    linear-gradient(180deg, rgba(9, 11, 16, .42) 0%, rgba(9, 11, 16, 0) 24%, rgba(9, 11, 16, 0) 70%, rgba(9, 11, 16, .24) 85%, rgba(9, 11, 16, .86) 100%),
     url(../assets/banner-replay.jpeg);
 }
+
 header.top .wrap {
   position: relative;
   z-index: 2;
@@ -62,7 +92,7 @@ header.top .wrap {
   padding-top: 18px;
   padding-bottom: 0;
 }
-#topstatus .pill { background-color: rgba(9, 11, 16, .82); }
+#topstatus .pill { background-color: rgba(9, 11, 16, .85); }
 .brand { text-shadow: 0 2px 12px rgba(0, 0, 0, .95); }
 .brand small { text-shadow: none; }
 .tnav a { text-shadow: 0 1px 8px rgba(0, 0, 0, .9); }
@@ -72,6 +102,9 @@ header.top .wrap {
   header.top { --bh: 165px; }
   header.top::before {
     width: 100%;
+    left: 0;
+    -webkit-mask-image: none;
+    mask-image: none;
     background-image:
       linear-gradient(90deg, rgba(9, 11, 16, .9) 0%, rgba(9, 11, 16, .58) 46%, rgba(9, 11, 16, .22) 100%),
       linear-gradient(180deg, rgba(9, 11, 16, .48) 0%, rgba(9, 11, 16, .12) 45%, rgba(9, 11, 16, .92) 100%),
@@ -145,25 +178,4 @@ body[data-view="lab"] .side-l::before { box-shadow: inset 3px 0 0 rgba(0, 240, 2
     linear-gradient(180deg, rgba(23, 29, 44, .62), rgba(17, 21, 32, .96) 38%); }
 .card.flat { background: var(--surface); }
 .card.threat { border-color: rgba(255, 59, 92, .55); } .card.win { border-color: rgba(255, 184, 0, .55); }
-.team-card:hover, .dbcard:hover { border-color: var(--cyan); box-shadow: inset 0 0 0 1px rgba(0, 240, 255, .35); }
-.btn.primary { box-shadow: 0 0 14px rgba(0, 240, 255, .22); }
-.btn.danger:hover { box-shadow: 0 0 12px rgba(255, 59, 92, .25); }
-.tab[aria-selected=true] { text-shadow: 0 0 12px rgba(0, 240, 255, .35); }
-.pill, .tag, .monchip, .chip-btn { border-width: 1px; }
-.tile { border-left-width: 3px; background: linear-gradient(90deg, rgba(0, 240, 255, .05), transparent 60%), var(--surface-2); }
-.tile.gold { background: linear-gradient(90deg, rgba(255, 184, 0, .06), transparent 60%), var(--surface-2); }
-.tile.hot { background: linear-gradient(90deg, rgba(255, 59, 92, .07), transparent 60%), var(--surface-2); }
-
-details.ex > summary, details.drawer > summary { list-style: none; display: flex; align-items: center; gap: 9px; color: var(--cyan); }
-details.ex > summary::-webkit-details-marker, details.drawer > summary::-webkit-details-marker { display: none; }
-details.ex > summary::before, details.drawer > summary::before { content: ''; flex: none; width: 0; height: 0; border-left: 8px solid var(--hot); border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
-details.ex[open] > summary::before, details.drawer[open] > summary::before { transform: rotate(90deg); }
-details.ex[open] > summary { color: var(--gold); }
-details.ex[open] > div { max-height: 240px; overflow-y: auto; padding: 8px; border: 1px solid var(--line-2); background: #0B0F18; -webkit-overflow-scrolling: touch; }
-
-.runbar { background: linear-gradient(180deg, rgba(15, 20, 32, .985), rgba(9, 11, 16, .995)); border-top-color: rgba(0, 240, 255, .4); }
-.toast { border-left: 4px solid var(--hot); clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%); padding-right: 22px; }
-.dialog-bg, .cb-bg { background: rgba(3, 5, 9, .8); -webkit-backdrop-filter: none; backdrop-filter: none; }
-.dialog, .cb { border-color: var(--line-2); box-shadow: inset 0 3px 0 var(--hot); }
-
-@media (prefers-reduced-motion: reduce) { .side, header.top, .card, .btn, .tab, .tnav a { transition: none !important; animation: none !important; } }
+.team-card:hover, .dbcard:hover { border-color: var(--cyan); box-shadow: inset 0 0 0 1px rgba(0, 240, 255, .35
