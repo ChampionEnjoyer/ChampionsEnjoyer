@@ -41,7 +41,10 @@
   };
 
   // ---------- loading ----------
-  function loadScript(src) { return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Could not load ' + src)); document.head.appendChild(s); }); }
+  // The scripts loaded below carry the same ?v= as this file's own tag in index.html, so one bump there refreshes them all (the large engine files are left alone).
+  const VER = (() => { try { const m = /[?&]v=([\w.-]+)/.exec((document.currentScript && document.currentScript.src) || ''); return m ? m[1] : ''; } catch (e) { return ''; } })();
+  const versioned = (src) => (VER && !/^js\/engine(patch)?\.js$/.test(src)) ? src + '?v=' + VER : src;
+  function loadScript(src) { return new Promise((res, rej) => { const s = document.createElement('script'); s.src = versioned(src); s.onload = res; s.onerror = () => rej(new Error('Could not load ' + src)); document.head.appendChild(s); }); }
   const bootMsg = (t, p) => { const m = $('bootmsg'); if (m) m.textContent = t; const b = $('bootbar'); if (b && p) b.style.width = p + '%'; };
   async function boot() {
     try {
