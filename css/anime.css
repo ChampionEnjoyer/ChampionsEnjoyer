@@ -8,7 +8,7 @@
 /* ---------- 1. header banner ---------- */
 /* Layer 1 (full width): calm sky/mist/storm wash zoomed to the far-left edge so the hero never doubles/ghosts */
 header.top {
-  position: relative; /* lets the taller hero banner scroll away instead of blocking content */
+  position: relative;
   z-index: 2;
   display: flex;
   align-items: stretch;
@@ -23,7 +23,7 @@ header.top {
   background-size: 100% 100%, 100% 100%, 240% auto;
   background-position: 0 0, 0 0, 0% 35%;
   background-repeat: no-repeat;
-  -webkit-backdrop-filter: none; backdrop-filter: none; /* blur lags on iPad WebKit */
+  -webkit-backdrop-filter: none; backdrop-filter: none;
 }
 body[data-view="db"] header.top {
   background-image:
@@ -48,7 +48,7 @@ body[data-view="replay"] header.top {
 header.top::before {
   content: '';
   position: absolute;
-  top: 0; right: 0; bottom: 0; left: auto; /* overrides left: 0 / inset: 0 from app.css */
+  top: 0; right: 0; bottom: 0; left: auto;
   width: min(100%, calc(var(--bh) * 2.34));
   height: 100%;
   margin: 0;
@@ -133,88 +133,150 @@ header.top .wrap {
   }
 }
 
-/* ---------- 2. side-gutter art (full uncropped 9:16 framed poster cards, click-through) ---------- */
+/* ---------- 2. side-gutter art (seamless full-height atmospheric rail + feathered uncropped 9:16 art) ---------- */
 main.wrap { position: relative; z-index: 1; }
+
+/* Layer 1: full-viewport-height atmospheric wash that stays continuous from top to bottom as you scroll */
 .side {
   display: none;
   position: fixed;
+  top: 0;
+  bottom: 0;
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
-  border: 1px solid var(--line-2);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, .55);
-  background-color: #0B0F18;
+  contain: strict;
+  border: none;
+  box-shadow: none;
+  background-color: #090B10;
   background-repeat: no-repeat;
-  background-size: cover; /* zero cropping because the box itself locks to 9:16 */
-  background-position: center center;
+  background-size: 100% 100%, 100% 100%, cover;
+  background-position: 0 0, 0 0, center center;
 }
-.side-l { background-image: url(../assets/side-ash.jpeg); }
-.side-r { background-image: url(../assets/side-gary.jpeg); }
+.side-l {
+  left: 0;
+  background-image:
+    linear-gradient(90deg, rgba(9, 11, 16, .58) 0%, rgba(9, 11, 16, .74) 72%, #090B10 100%),
+    linear-gradient(180deg, rgba(9, 11, 16, .58) 0%, rgba(9, 11, 16, .22) 30%, rgba(9, 11, 16, .22) 70%, rgba(9, 11, 16, .66) 100%),
+    url(../assets/side-ash.jpeg);
+}
+.side-r {
+  right: 0;
+  background-image:
+    linear-gradient(270deg, rgba(9, 11, 16, .58) 0%, rgba(9, 11, 16, .74) 72%, #090B10 100%),
+    linear-gradient(180deg, rgba(9, 11, 16, .58) 0%, rgba(9, 11, 16, .22) 30%, rgba(9, 11, 16, .22) 70%, rgba(9, 11, 16, .66) 100%),
+    url(../assets/side-gary.jpeg);
+}
+body[data-view="db"] .side-l {
+  background-image:
+    linear-gradient(90deg, rgba(9, 11, 16, .58) 0%, rgba(9, 11, 16, .74) 72%, #090B10 100%),
+    linear-gradient(180deg, rgba(9, 11, 16, .58) 0%, rgba(9, 11, 16, .22) 30%, rgba(9, 11, 16, .22) 70%, rgba(9, 11, 16, .66) 100%),
+    url(../assets/side-lugia.jpeg);
+}
+body[data-view="db"] .side-r {
+  background-image:
+    linear-gradient(270deg, rgba(9, 11, 16, .58) 0%, rgba(9, 11, 16, .74) 72%, #090B10 100%),
+    linear-gradient(180deg, rgba(9, 11, 16, .58) 0%, rgba(9, 11, 16, .22) 30%, rgba(9, 11, 16, .22) 70%, rgba(9, 11, 16, .66) 100%),
+    url(../assets/side-gengar.jpeg);
+}
+body[data-view="lab"] .side-l {
+  background-image:
+    linear-gradient(90deg, rgba(9, 11, 16, .58) 0%, rgba(9, 11, 16, .74) 72%, #090B10 100%),
+    linear-gradient(180deg, rgba(9, 11, 16, .58) 0%, rgba(9, 11, 16, .22) 30%, rgba(9, 11, 16, .22) 70%, rgba(9, 11, 16, .66) 100%),
+    url(../assets/side-gary.jpeg);
+}
+body[data-view="lab"] .side-r {
+  background-image:
+    linear-gradient(270deg, rgba(9, 11, 16, .58) 0%, rgba(9, 11, 16, .74) 72%, #090B10 100%),
+    linear-gradient(180deg, rgba(9, 11, 16, .58) 0%, rgba(9, 11, 16, .22) 30%, rgba(9, 11, 16, .22) 70%, rgba(9, 11, 16, .66) 100%),
+    url(../assets/side-gengar.jpeg);
+}
+body[data-view="replay"] .side-l {
+  background-image:
+    linear-gradient(90deg, rgba(9, 11, 16, .58) 0%, rgba(9, 11, 16, .74) 72%, #090B10 100%),
+    linear-gradient(180deg, rgba(9, 11, 16, .58) 0%, rgba(9, 11, 16, .22) 30%, rgba(9, 11, 16, .22) 70%, rgba(9, 11, 16, .66) 100%),
+    url(../assets/side-ash.jpeg);
+}
+body[data-view="replay"] .side-r {
+  background-image:
+    linear-gradient(270deg, rgba(9, 11, 16, .58) 0%, rgba(9, 11, 16, .74) 72%, #090B10 100%),
+    linear-gradient(180deg, rgba(9, 11, 16, .58) 0%, rgba(9, 11, 16, .22) 30%, rgba(9, 11, 16, .22) 70%, rgba(9, 11, 16, .66) 100%),
+    url(../assets/side-lugia.jpeg);
+}
 
-/* subtle outer crimson speed-line only; no dark vignette obscuring the artwork */
-.side::before { content: ''; position: absolute; inset: 0; background: none; }
-.side-l::before { box-shadow: inset 3px 0 0 rgba(255, 59, 92, .7); }
-.side-r::before { box-shadow: inset -3px 0 0 rgba(255, 59, 92, .7); }
+/* Layer 2: crisp uncropped 9:16 artwork feathered softly into Layer 1 (no hard border cutoffs) */
+.side::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--st, 50%);
+  width: 100%;
+  height: var(--ah, 280px);
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-position: center center;
+  background-size: contain;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, .9) 10%, #000 18%, #000 82%, rgba(0, 0, 0, .9) 90%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, .9) 10%, #000 18%, #000 82%, rgba(0, 0, 0, .9) 90%, transparent 100%);
+}
+.side-l::before { background-image: url(../assets/side-ash.jpeg); }
+.side-r::before { background-image: url(../assets/side-gary.jpeg); }
+body[data-view="db"] .side-l::before { background-image: url(../assets/side-lugia.jpeg); }
+body[data-view="db"] .side-r::before { background-image: url(../assets/side-gengar.jpeg); }
+body[data-view="lab"] .side-l::before { background-image: url(../assets/side-gary.jpeg); }
+body[data-view="lab"] .side-r::before { background-image: url(../assets/side-gengar.jpeg); }
+body[data-view="replay"] .side-l::before { background-image: url(../assets/side-ash.jpeg); }
+body[data-view="replay"] .side-r::before { background-image: url(../assets/side-lugia.jpeg); }
 
-body[data-view="db"] .side-l { background-image: url(../assets/side-lugia.jpeg); }
-body[data-view="db"] .side-r { background-image: url(../assets/side-gengar.jpeg); }
-body[data-view="lab"] .side-l { background-image: url(../assets/side-gary.jpeg); }
-body[data-view="lab"] .side-r { background-image: url(../assets/side-gengar.jpeg); }
-body[data-view="replay"] .side-l { background-image: url(../assets/side-ash.jpeg); }
-body[data-view="replay"] .side-r { background-image: url(../assets/side-lugia.jpeg); }
+/* Layer 3: continuous full-height edge accent stripe, subtle inner fade, and light tab tint */
+.side::after { content: ''; position: absolute; inset: 0; pointer-events: none; background-color: transparent; }
+.side-l::after {
+  background-image: linear-gradient(90deg, transparent 0%, transparent 82%, rgba(9, 11, 16, .68) 100%);
+  box-shadow: inset 3px 0 0 rgba(255, 59, 92, .7);
+}
+.side-r::after {
+  background-image: linear-gradient(270deg, transparent 0%, transparent 82%, rgba(9, 11, 16, .68) 100%);
+  box-shadow: inset -3px 0 0 rgba(255, 59, 92, .7);
+}
+body[data-view="lab"] .side::after { background-color: rgba(0, 240, 255, .05); }
+body[data-view="lab"] .side-l::after { box-shadow: inset 3px 0 0 rgba(0, 240, 255, .75); }
+body[data-view="lab"] .side-r::after { box-shadow: inset -3px 0 0 rgba(0, 240, 255, .75); }
+body[data-view="replay"] .side::after { background-color: rgba(255, 59, 92, .06); }
+body[data-view="replay"] .side-l::after { box-shadow: inset 3px 0 0 rgba(255, 59, 92, .75); }
+body[data-view="replay"] .side-r::after { box-shadow: inset -3px 0 0 rgba(255, 59, 92, .75); }
 
-/* lighter color grade on reused art so characters stay bright and readable */
-body[data-view="lab"] .side::before { background: rgba(2, 12, 20, .24); }
-body[data-view="replay"] .side::before { background: rgba(16, 4, 10, .24); }
-body[data-view="lab"] .side-l::before { box-shadow: inset 3px 0 0 rgba(0, 240, 255, .75); }
-body[data-view="lab"] .side-r::before { box-shadow: inset -3px 0 0 rgba(0, 240, 255, .75); }
-
-/* 11" iPad landscape (1100–1279px): slight trim on main.wrap so both full 9:16 posters fit cleanly */
+/* 11" iPad landscape (1100–1279px): flush full-height side rails beside trimmed 860px content */
 @media (min-width: 1100px) and (max-width: 1279.98px) and (orientation: landscape) {
   main.wrap { max-width: 860px; }
   .side {
-    --sw: calc((100vw - 860px) / 2 - 12px);
-    --sw-hcap: calc((100vh - var(--bh) - 32px) * 0.5625);
-    --aw: min(var(--sw), var(--sw-hcap));
-    --ah: calc(var(--aw) * 16 / 9);
+    --sw: calc((100vw - 860px) / 2);
+    --ah: min(calc(var(--sw) * 16 / 9), calc(100vh - 28px));
+    --st: max(calc(var(--bh) - 18px), calc(50vh - var(--ah) / 2));
     display: block;
-    width: var(--aw);
-    height: var(--ah);
-    top: max(calc(var(--bh) + 16px), calc(50vh - var(--ah) / 2));
+    width: var(--sw);
   }
-  .side-l { left: 6px; }
-  .side-r { right: 6px; }
 }
 /* 13" iPad landscape / small laptops (1280–1399px) */
 @media (min-width: 1280px) and (max-width: 1399.98px) and (orientation: landscape) {
   main.wrap { max-width: 940px; }
   .side {
-    --sw: calc((100vw - 940px) / 2 - 16px);
-    --sw-hcap: calc((100vh - var(--bh) - 32px) * 0.5625);
-    --aw: min(var(--sw), var(--sw-hcap));
-    --ah: calc(var(--aw) * 16 / 9);
+    --sw: calc((100vw - 940px) / 2);
+    --ah: min(calc(var(--sw) * 16 / 9), calc(100vh - 28px));
+    --st: max(calc(var(--bh) - 18px), calc(50vh - var(--ah) / 2));
     display: block;
-    width: var(--aw);
-    height: var(--ah);
-    top: max(calc(var(--bh) + 16px), calc(50vh - var(--ah) / 2));
+    width: var(--sw);
   }
-  .side-l { left: 8px; }
-  .side-r { right: 8px; }
 }
-/* wide desktop (1400px+): full 1040px main grid with large framed side posters */
+/* wide desktop (1400px+): full 1040px main grid with full-height side rails */
 @media (min-width: 1400px) and (orientation: landscape) {
   .side {
-    --sw: min(calc((100vw - 1040px) / 2 - 20px), 340px);
-    --sw-hcap: calc((100vh - var(--bh) - 36px) * 0.5625);
-    --aw: min(var(--sw), var(--sw-hcap));
-    --ah: calc(var(--aw) * 16 / 9);
+    --sw: calc((100vw - 1040px) / 2);
+    --ah: min(calc(var(--sw) * 16 / 9), calc(100vh - 28px));
+    --st: max(calc(var(--bh) - 18px), calc(50vh - var(--ah) / 2));
     display: block;
-    width: var(--aw);
-    height: var(--ah);
-    top: max(calc(var(--bh) + 18px), calc(50vh - var(--ah) / 2));
+    width: var(--sw);
   }
-  .side-l { left: 10px; }
-  .side-r { right: 10px; }
 }
 /* portrait and narrow screens: no side art at all */
 @media (max-width: 1099.98px), (orientation: portrait) { .side { display: none !important; } }
@@ -235,4 +297,20 @@ body[data-view="lab"] .side-r::before { box-shadow: inset -3px 0 0 rgba(0, 240, 
 .btn.danger:hover { box-shadow: 0 0 12px rgba(255, 59, 92, .25); }
 .tab[aria-selected=true] { text-shadow: 0 0 12px rgba(0, 240, 255, .35); }
 .pill, .tag, .monchip, .chip-btn { border-width: 1px; }
-.tile { border-left-width: 3px; background: linear-gradient(90deg, rgba(0, 240, 255, .05), transparent 60%), var(--surface-2);
+.tile { border-left-width: 3px; background: linear-gradient(90deg, rgba(0, 240, 255, .05), transparent 60%), var(--surface-2); }
+.tile.gold { background: linear-gradient(90deg, rgba(255, 184, 0, .06), transparent 60%), var(--surface-2); }
+.tile.hot { background: linear-gradient(90deg, rgba(255, 59, 92, .07), transparent 60%), var(--surface-2); }
+
+details.ex > summary, details.drawer > summary { list-style: none; display: flex; align-items: center; gap: 9px; color: var(--cyan); }
+details.ex > summary::-webkit-details-marker, details.drawer > summary::-webkit-details-marker { display: none; }
+details.ex > summary::before, details.drawer > summary::before { content: ''; flex: none; width: 0; height: 0; border-left: 8px solid var(--hot); border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
+details.ex[open] > summary::before, details.drawer[open] > summary::before { transform: rotate(90deg); }
+details.ex[open] > summary { color: var(--gold); }
+details.ex[open] > div { max-height: 240px; overflow-y: auto; padding: 8px; border: 1px solid var(--line-2); background: #0B0F18; -webkit-overflow-scrolling: touch; }
+
+.runbar { background: linear-gradient(180deg, rgba(15, 20, 32, .985), rgba(9, 11, 16, .995)); border-top-color: rgba(0, 240, 255, .4); }
+.toast { border-left: 4px solid var(--hot); clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%); padding-right: 22px; }
+.dialog-bg, .cb-bg { background: rgba(3, 5, 9, .8); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.dialog, .cb { border-color: var(--line-2); box-shadow: inset 0 3px 0 var(--hot); }
+
+@media (prefers-reduced-motion: reduce) { .side, header.top, .card, .btn, .tab, .tnav a { transition: none !important; animation: none !important; } }
