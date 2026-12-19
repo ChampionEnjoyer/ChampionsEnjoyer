@@ -50,8 +50,7 @@
     try {
       bootMsg('Loading the battle engine. The first load is the slowest.', 10);
       await loadScript('js/engine.js'); await loadScript('js/enginepatch.js'); bootMsg('Loading the simulator…', 40);
-      for (const f of ['bot.js', 'sim.js', 'core.js', 'damage.js', 'replay.js', 'pool.js', 'evaluate.js', 'evolve.js', 'tournament.js', 'charts.js', 'sprite.js', 'db.js', 'guide.js', 'store.js', 'ui-roster.js', 'ui-combo.js', 'ui-info.js', 'ui-team.js', 'ui-evolve.js', 'ui-queue.js', 'ui-db.js', 'ui-lab.js', 'ui-replay.js']) await loadScript('js/' + f);
-      bootMsg('Loading Pokémon data…', 60);
+      for (const f of ['bot.js', 'sim.js', 'core.js', 'damage.js', 'replay.js', 'pool.js', 'evaluate.js', 'evolve.js', 'tournament.js', 'charts.js', 'sprite.js', 'dex-text.js', 'db.js', 'guide.js', 'store.js', 'ui-roster.js', 'ui-combo.js', 'ui-info.js', 'ui-team.js', 'ui-evolve.js', 'ui-queue.js', 'ui-db.js', 'ui-lab.js', 'ui-replay.js']) await loadScript('js/' + f);
       const [legal, meta] = await Promise.all([fetch('data/legal.json').then(r => r.json()), fetch('data/meta.json').then(r => r.json())]);
       Core.setLegal(legal); A.legal = legal; A.meta = meta;
       const lim = /[?&]n=(\d+)/.exec(location.search); if (lim) A.meta.teams = A.meta.teams.slice(0, +lim[1]); // test hook: limit the field
