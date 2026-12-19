@@ -58,6 +58,10 @@
     });
     const items = legal.items.map(i => {
       let d = '', fd = ''; try { const ix = Core.dex().items.get(i.n); d = ix.shortDesc || ''; fd = ix.desc || ''; } catch (e) { /* ignore */ }
+      if ((!d || !fd) && globalThis.DEX_TEXT && globalThis.DEX_TEXT.items) {
+        const tx = globalThis.DEX_TEXT.items[String(i.n || '').toLowerCase().replace(/[^a-z0-9]/g, '')];
+        if (tx) { d = d || tx.s || tx.d || ''; fd = fd || tx.d || tx.s || ''; }
+      }
       if (!d && i.desc) d = i.desc;
       const users = (itemUse[i.n] || []).sort((a, b) => b.p - a.p);
       const mega = species.find(s => s.mg.some(m => m.stone === i.n));
@@ -68,15 +72,18 @@
       let mx = null; try { mx = Core.dex().moves.get(mn); } catch (e) { mx = null; }
       if (!mx || !mx.exists) continue;
       const users = (moveUse[mx.name] || []).sort((a, b) => b.p - a.p);
+      const mtx = (globalThis.DEX_TEXT && globalThis.DEX_TEXT.moves)
+        ? globalThis.DEX_TEXT.moves[mx.id || String(mx.name || '').toLowerCase().replace(/[^a-z0-9]/g, '')]
+        : null;
       mvList.push({
         n: mx.name, type: mx.type, cat: mx.category, bp: mx.basePower || 0,
         acc: mx.accuracy === true ? 0 : (mx.accuracy || 0), accTrue: mx.accuracy === true,
         pp: mx.pp || 0, pri: mx.priority || 0, target: mx.target || '',
-        shortDesc: mx.shortDesc || mx.desc || '', desc: mx.desc || '',
+        shortDesc: mx.shortDesc || mx.desc || (mtx && (mtx.s || mtx.d)) || '',
+        desc: mx.desc || (mtx && (mtx.d || mtx.s)) || '',
         users: users.slice(0, 6), uses: users.reduce((a, b) => a + (b.p || 0), 0),
       });
     }
-    mvList.sort((a, b) => b.uses - a.uses || a.n.localeCompare(b.n));
     const abList = [];
     for (const an of Object.keys(abilityUsers)) {
       let ax = null; try { ax = Core.dex().abilities.get(an); } catch (e) { ax = null; }
