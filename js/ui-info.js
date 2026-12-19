@@ -47,10 +47,20 @@
 
   // Dex getters
   const dex = () => { try { return Core.dex(); } catch (e) { return null; } };
+  const txEntry = (bucket, nameOrId) => {
+    const map = globalThis.DEX_TEXT && globalThis.DEX_TEXT[bucket];
+    return map ? (map[toId(nameOrId)] || null) : null;
+  };
   function moveObj(name) {
     if (!name) return null;
     const d = dex(); if (!d) return null;
-    try { const m = d.moves.get(name); return m && m.exists ? m : null; } catch (e) { return null; }
+    try {
+      const m = d.moves.get(name);
+      if (!m || !m.exists) return null;
+      if (m.shortDesc || m.desc) return m;
+      const tx = txEntry('moves', m.id || name);
+      return tx ? Object.assign({}, m, { shortDesc: tx.s || tx.d || '', desc: tx.d || tx.s || '' }) : m;
+    } catch (e) { return null; }
   }
   function itemObj(name) {
     if (!name) return null;
@@ -59,12 +69,14 @@
     if (d) { try { const x = d.items.get(name); if (x && x.exists) it = x; } catch (e) { /* ignore */ } }
     const dbi = A.db && A.db.itemByName ? A.db.itemByName.get(name) : null;
     if (!it && !dbi) return null;
+    const id = (it && it.id) || toId(name);
+    const tx = txEntry('items', id);
     return {
       exists: true,
       name: (it && it.name) || (dbi && dbi.n) || name,
-      id: (it && it.id) || toId(name),
-      shortDesc: (it && it.shortDesc) || (dbi && dbi.desc) || (it && it.desc) || '',
-      desc: (it && it.desc) || '',
+      id,
+      shortDesc: (it && it.shortDesc) || (tx && (tx.s || tx.d)) || (dbi && dbi.desc) || (it && it.desc) || '',
+      desc: (it && it.desc) || (tx && tx.d) || (dbi && dbi.fullDesc) || '',
       megaStone: !!(it && it.megaStone) || !!(dbi && dbi.mega),
       fling: it && it.fling ? it.fling : null,
     };
@@ -72,7 +84,13 @@
   function abilityObj(name) {
     if (!name) return null;
     const d = dex(); if (!d) return null;
-    try { const a = d.abilities.get(name); return a && a.exists ? a : null; } catch (e) { return null; }
+    try {
+      const a = d.abilities.get(name);
+      if (!a || !a.exists) return null;
+      if (a.shortDesc || a.desc) return a;
+      const tx = txEntry('abilities', a.id || name);
+      return tx ? Object.assign({}, a, { shortDesc: tx.s || tx.d || '', desc: tx.d || tx.s || '' }) : a;
+    } catch (e) { return null; }
   }
 
   // Move effective type under ability conversions (-ate, Dragonize, Liquid Voice, Normalize)
