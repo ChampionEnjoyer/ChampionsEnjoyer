@@ -197,7 +197,7 @@
         onCheckpoint: (st) => { const now = Date.now(); if (now - last > 12000) { last = now; Store.saveRun(Object.assign({}, run, { evo: st })); } },
       });
       const cur = Store.get(teamId);
-      if (cur) Store.saveTeam(Object.assign({}, cur, { evo: { at: Date.now(), cfg: { mode: cfg.mode || 'evolve', budget: cfg.budget, starIndex: cfg.starIndex, share: cfg.share, allowSwap: cfg.allowSwap }, evolved: out.evolved, changed: out.changed, accepted: out.accepted, tried: out.tried, mode: out.mode || 'evolve', history: out.history || null, offMeta: out.offMeta || null, h2h: out.h2hVsOriginal || null, board: out.board || null, gens: out.gens, games: out.games, seconds: out.seconds, validation: out.validation, baseSig: UI.teamSig(team.sets) } }));
+      if (cur) Store.saveTeam(Object.assign({}, cur, { evo: { at: Date.now(), cfg: { mode: cfg.mode || 'evolve', budget: cfg.budget, starIndex: cfg.starIndex, share: cfg.share, allowSwap: cfg.allowSwap }, evolved: out.evolved, changed: out.changed, accepted: out.accepted, tried: out.tried, mode: out.mode || 'evolve', history: out.history || null, offMeta: out.offMeta || null, h2h: out.h2hVsOriginal || null, board: out.board || null, gens: out.gens, games: out.games, seconds: out.seconds, validation: out.validation, baseSig: UI.teamSig(team.sets) , finalSummary: out.finalSummary || null, starSpecies: out.starSpecies || [], promoteCheck: out.promoteCheck || null} }));
       Store.deleteRun(run.id); UI.toast('Evolution finished');
       if (cfg.autoApply && out.changed) UI.applyEvolved(teamId, true);
     } catch (e) {
