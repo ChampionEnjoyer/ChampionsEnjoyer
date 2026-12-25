@@ -7,9 +7,57 @@
   const BERRY = { Fire: 'Occa Berry', Water: 'Passho Berry', Electric: 'Wacan Berry', Grass: 'Rindo Berry', Ice: 'Yache Berry', Fighting: 'Chople Berry', Poison: 'Kebia Berry', Ground: 'Shuca Berry', Flying: 'Coba Berry', Psychic: 'Payapa Berry', Bug: 'Tanga Berry', Rock: 'Charti Berry', Ghost: 'Kasib Berry', Dragon: 'Haban Berry', Dark: 'Colbur Berry', Steel: 'Babiri Berry', Fairy: 'Roseli Berry', Normal: 'Chilan Berry' };
   const GENERIC_ITEMS = ['Sitrus Berry', 'Leftovers', 'Life Orb', 'Focus Sash', 'Assault Vest', 'Choice Scarf', 'Choice Band', 'Choice Specs', 'Lum Berry', 'Mental Herb', 'Rocky Helmet', 'Wide Lens', 'Expert Belt', 'Weakness Policy', 'Safety Goggles'];
 
+  const KIND_TO_OP = { mon: 'species', move: 'move', item: 'item', ability: 'ability', spread: 'spread' };
+  const PHASE_SPLITS = [0.50, 0.80, 1.01];
+
   function mulberry(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
   const parseStat = (arr) => (arr || []).map(x => String(x).replace(/\s+\d+(\.\d+)?%?$/, '')).filter(Boolean);
   const SP = { hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0 };
+
+  function getEvolveCfg(cfg) {
+    const base = (typeof globalThis.EvolveConfig !== 'undefined' && globalThis.EvolveConfig && globalThis.EvolveConfig.DEFAULT_CONFIG) || {
+      maxMegaStones: 3,
+      phases: [
+        { id: 'coarse', label: 'Core & partners', maxChanges: 3, allow: ['species', 'move', 'item', 'ability', 'spread', 'nature'], bulkBias: 0.55 },
+        { id: 'polish', label: 'Moves & items', maxChanges: 2, allow: ['move', 'item', 'ability', 'spread', 'nature'], bulkBias: 0.65 },
+        { id: 'spreads', label: 'Spreads & natures', maxChanges: 2, allow: ['spread', 'nature'], bulkBias: 0.75 },
+      ],
+      zAccept: 1.645,
+      tieMargin: 0.005,
+    };
+    return Object.assign({}, base, cfg && cfg.evolveConfig || {});
+  }
+
+  function megaCount(sets) {
+    let n = 0;
+    const dex = Core.dex();
+    for (const s of sets || []) {
+      if (!s || !s.item) continue;
+      const it = dex.items.get(s.item);
+      if (it && it.exists && it.megaStone) n++;
+    }
+    return n;
+  }
+
+  // Per-slot SetGuard check: rejects new flaws without deadlocking if an unrelated slot started with a flaw.
+  function passesSetGuard(baseTeam, candTeam, slotIdx, kind, eCfg) {
+    if (typeof globalThis.SetGuard === 'undefined' || !globalThis.SetGuard) return true;
+    if (slotIdx == null || slotIdx < 0 || !candTeam[slotIdx]) return true;
+    const nextIssues = globalThis.SetGuard.validateSet(candTeam[slotIdx]).issues.length;
+    if (kind === 'mon') {
+      if (nextIssues > 0) return false;
+    } else {
+      const prevIssues = baseTeam[slotIdx] ? globalThis.SetGuard.validateSet(baseTeam[slotIdx]).issues.length : 0;
+      if (nextIssues > 0 && nextIssues >= prevIssues) return false;
+    }
+    if (kind === 'item' || kind === 'mon') {
+      const maxMegas = typeof eCfg.maxMegaStones === 'number' ? eCfg.maxMegaStones : 3;
+      const prevM = megaCount(baseTeam);
+      const nextM = megaCount(candTeam);
+      if (nextM > maxMegas && nextM > prevM) return false;
+    }
+    return true;
+  }
 
   function presets(sp) {
     const phys = sp.b[1] >= sp.b[3];
@@ -31,11 +79,17 @@
     return m.basePower * (m.accuracy === true ? 1 : m.accuracy / 100) * stab * spread;
   }
 
-  // all one-change neighbours of `team` that respect the locks; each: {kind, desc, team}
-  function neighbours(team, cfg, meta) {
+  // all one-change neighbours of `team` that respect the locks; each: {kind, desc, team, slot}
+  // opts is optional (preserves 3-arg compatibility with tournament.js): { rng, bulkBias, evolveConfig }
+  function neighbours(team, cfg, meta, opts) {
+    opts = opts || {};
+    const eCfg = opts.evolveConfig || getEvolveCfg(cfg);
+    const hasECfg = typeof globalThis.EvolveConfig !== 'undefined' && !!globalThis.EvolveConfig;
     const out = []; const L = Core.LEGAL; const items = new Set(L.items.map(i => i.n));
     const used = new Set(team.map(s => s.item));
     const teamWeak = Core.typeAnalysis(team, null).summary.filter(s => s.weak >= 2).map(s => s.type);
+    const pushIfOk = (item) => { if (passesSetGuard(team, item.team, item.slot, item.kind, eCfg)) out.push(item); };
+
     team.forEach((s, i) => {
       const sp = Core.specInfo(s.species); if (!sp) return;
       const lock = cfg.lock[i] || {}, allow = cfg.allow[i] || {};
@@ -46,7 +100,8 @@
         sp.mg.forEach(m => cand.add(m.stone));
         for (const it of cand) {
           if (!it || it === s.item || !items.has(it) || used.has(it)) continue;
-          const t = Core.clone(team); t[i].item = it; out.push({ kind: 'item', desc: `${s.species}: ${s.item || 'no item'} → ${it}`, team: t });
+          const t = Core.clone(team); t[i].item = it;
+          pushIfOk({ kind: 'item', desc: `${s.species}: ${s.item || 'no item'} → ${it}`, team: t, slot: i });
         }
       }
       // moves
@@ -60,21 +115,40 @@
           if (lock.moves && lock.moves[k]) continue;
           for (const mv of pool) {
             if (s.moves.includes(mv)) continue;
-            const t = Core.clone(team); t[i].moves[k] = mv; out.push({ kind: 'move', desc: `${s.species}: ${s.moves[k]} → ${mv}`, team: t });
+            const t = Core.clone(team); t[i].moves[k] = mv;
+            pushIfOk({ kind: 'move', desc: `${s.species}: ${s.moves[k]} → ${mv}`, team: t, slot: i });
           }
         }
       }
-      // spread / nature
+      // spread / nature (presets + Champions 0-32 bulk-biased tweaks)
       if (!lock.sp && !lock.nature && allow.spread !== false) {
         for (const p of presets(sp)) {
           const same = p.nature === s.nature && Core.STATS.every(k => (s.evs[k] || 0) === p.evs[k]);
           if (same) continue;
-          const t = Core.clone(team); t[i].nature = p.nature; t[i].evs = Object.assign({}, p.evs); out.push({ kind: 'spread', desc: `${s.species}: spread → ${p.label} (${p.nature})`, team: t });
+          const t = Core.clone(team); t[i].nature = p.nature; t[i].evs = Object.assign({}, p.evs);
+          pushIfOk({ kind: 'spread', desc: `${s.species}: spread → ${p.label} (${p.nature})`, team: t, slot: i });
+        }
+        if (hasECfg && opts.rng) {
+          const seenEv = new Set();
+          for (let q = 0; q < 8 && seenEv.size < 4; q++) {
+            const nextEvs = globalThis.EvolveConfig.mutateSpreadChampions(s.evs, opts.bulkBias || 0.65, opts.rng);
+            if (!nextEvs) continue;
+            const ek = Core.STATS.map(k => nextEvs[k] || 0).join('.');
+            if (seenEv.has(ek)) continue;
+            seenEv.add(ek);
+            const t = Core.clone(team); t[i].evs = nextEvs;
+            const evLabel = Core.STATS.filter(k => nextEvs[k]).map(k => `${nextEvs[k]} ${Core.STAT_LABEL[k]}`).join('/');
+            pushIfOk({ kind: 'spread', desc: `${s.species}: spread → ${evLabel}`, team: t, slot: i });
+          }
         }
       }
       // ability (non-Mega base abilities)
       if (!lock.ability && allow.ability !== false) {
-        for (const ab of sp.a) { if (ab === s.ability) continue; const t = Core.clone(team); t[i].ability = ab; out.push({ kind: 'ability', desc: `${s.species}: ability → ${ab}`, team: t }); }
+        for (const ab of sp.a) {
+          if (ab === s.ability) continue;
+          const t = Core.clone(team); t[i].ability = ab;
+          pushIfOk({ kind: 'ability', desc: `${s.species}: ability → ${ab}`, team: t, slot: i });
+        }
       }
       // replace the Pokémon
       if (cfg.allowSwap && !cfg.keep[i]) {
@@ -85,7 +159,8 @@
           const t = Core.clone(team); const ns = Core.clone(ls);
           const taken = new Set(t.filter((_, q) => q !== i).map(x => x.item));
           if (taken.has(ns.item)) { const alt = ['Sitrus Berry', 'Leftovers', 'Mental Herb', 'Lum Berry', 'Shuca Berry', 'Occa Berry', 'Yache Berry'].find(x => !taken.has(x) && items.has(x)); if (!alt) continue; ns.item = alt; }
-          t[i] = ns; out.push({ kind: 'mon', desc: `Swap ${s.species} → ${ns.species}`, team: t, slot: i });
+          t[i] = ns;
+          pushIfOk({ kind: 'mon', desc: `Swap ${s.species} → ${ns.species}`, team: t, slot: i });
         }
       }
     });
@@ -104,24 +179,39 @@
     return chosen;
   }
 
-  async function scoreTeams(pool, teams, opps, field, W, g, seed, starId, onRes) {
-    // returns per-team arrays of per-opponent winrates
+  async function scoreTeamsRaw(pool, teams, opps, field, g, seed, starId, onRes, track) {
     const jobs = [];
-    teams.forEach((t, ti) => opps.forEach(j => jobs.push({ id: `e|${ti}|${j}`, A: t, B: field[j].team, n: g, seed: seed + j * 1000, mustA: starId ? [starId] : null })));
+    teams.forEach((t, ti) => opps.forEach(j => jobs.push({ id: `e|${ti}|${j}`, A: t, B: field[j].team, n: g, seed: seed + j * 1000, mustA: starId ? [starId] : null, track: !!track })));
     const res = await pool.run(jobs, onRes);
-    return teams.map((_, ti) => opps.map(j => Core.winrate(res[`e|${ti}|${j}`])));
+    const rates = teams.map((_, ti) => opps.map(j => Core.winrate(res[`e|${ti}|${j}`])));
+    return { rates, res };
+  }
+  async function scoreTeams(pool, teams, opps, field, W, g, seed, starId, onRes) {
+    return (await scoreTeamsRaw(pool, teams, opps, field, g, seed, starId, onRes, false)).rates;
   }
   const wmean = (vals, opps, W) => { let s = 0, ws = 0; vals.forEach((v, k) => { s += W[opps[k]] * v; ws += W[opps[k]]; }); return s / ws; };
+
+  function pickPhase(spent, budgetGames, eCfg) {
+    const phases = (eCfg && Array.isArray(eCfg.phases) && eCfg.phases.length) ? eCfg.phases : getEvolveCfg({}).phases;
+    const frac = spent / Math.max(1, budgetGames);
+    const idx = frac < PHASE_SPLITS[0] ? 0 : frac < PHASE_SPLITS[1] ? 1 : Math.min(2, phases.length - 1);
+    return phases[Math.min(idx, phases.length - 1)];
+  }
 
   // cfg: {keep[], lock[], allow[], allowSwap, starIndex, share, budget, seed}
   async function evolveTeam(team0, cfg, ctx) {
     const { pool, field, meta } = ctx;
     const W = Evaluate.fieldWeights(field);
+    const eCfg = getEvolveCfg(cfg);
+    const tieMargin = typeof eCfg.tieMargin === 'number' ? eCfg.tieMargin : 0.005;
+    const hasEvalStats = typeof globalThis.EvalStats !== 'undefined' && !!globalThis.EvalStats;
     const budgetGames = BUDGET_GAMES[cfg.budget] || BUDGET_GAMES.standard;
     const starId = cfg.starIndex != null && cfg.starIndex >= 0 ? Core.speciesId(team0[cfg.starIndex]) : null;
+    const starSpecies = cfg.starIndex != null && cfg.starIndex >= 0 && team0[cfg.starIndex] ? [team0[cfg.starIndex].species] : [];
     let inc = Core.clone(ctx.resume ? ctx.resume.inc : team0);
     const tried = ctx.resume ? ctx.resume.tried.slice() : [];
     let spent = ctx.resume ? ctx.resume.spent : 0, gen = ctx.resume ? ctx.resume.gen : 0, accepted = ctx.resume ? ctx.resume.accepted.slice() : [];
+    const phaseLog = [];
     const seedBase = cfg.seed || 77000;
     const t0 = Date.now(); pool.beginRun();
     const valGames = field.length * 16 * 2;
@@ -138,13 +228,28 @@
     while (spent < budgetGames) {
       gen++;
       const rng = mulberry(seedBase + gen * 977);
-      const all = neighbours(inc, cfg, meta).filter(n => !keepSig.has(sig(n.team)));
-      if (!all.length) break;
-      // sample a mix of kinds so every kind gets tried
+      const phase = pickPhase(spent, budgetGames, eCfg);
+      phaseLog.push({ gen, phase: phase.id });
+      const allRaw = neighbours(inc, cfg, meta, { rng, bulkBias: phase.bulkBias, evolveConfig: eCfg }).filter(n => !keepSig.has(sig(n.team)));
+      if (!allRaw.length) break;
+      const allowedSet = new Set(phase.allow || ['species', 'move', 'item', 'ability', 'spread']);
+      const phaseFiltered = allRaw.filter(n => allowedSet.has(KIND_TO_OP[n.kind] || n.kind));
+      const all = phaseFiltered.length ? phaseFiltered : allRaw;
+      // sample a mix of kinds tuned to the active phase
       const byKind = {}; all.forEach(n => (byKind[n.kind] = byKind[n.kind] || []).push(n));
-      const want = { move: 11, item: 6, spread: 3, ability: 2, mon: 4 };
+      const want = phase.id === 'spreads'
+        ? { spread: 20, move: 4, item: 4, ability: 2, mon: 0 }
+        : phase.id === 'polish'
+          ? { move: 12, item: 7, spread: 4, ability: 3, mon: 0 }
+          : { move: 11, item: 6, spread: 3, ability: 2, mon: 4 };
       let cands = [];
-      for (const k in byKind) { const arr = byKind[k].slice().sort(() => rng() - 0.5); cands.push(...arr.slice(0, want[k] || 3)); }
+      for (const k in byKind) {
+        const cap = want[k] != null ? want[k] : 3;
+        if (!cap) continue;
+        const arr = byKind[k].slice().sort(() => rng() - 0.5);
+        cands.push(...arr.slice(0, cap));
+      }
+      if (!cands.length) cands = all.slice().sort(() => rng() - 0.5).slice(0, 12);
       cands = cands.filter(n => { const p = Core.validate(n.team); return !p.length; });
       const confirmCost = 4 * field.length * 6, perCand = Math.min(12, field.length) * 3;
       const kMax = Math.floor((budgetGames - spent - confirmCost) / perCand) - 1;
@@ -158,7 +263,7 @@
       const sc = await scoreTeams(pool, teams, opps, field, W, 3, seed, starId, onRes);
       const incS = wmean(sc[0], opps, W);
       const ranked = cands.map((c, i) => ({ c, s: wmean(sc[i + 1], opps, W) })).sort((a, b) => b.s - a.s);
-      ranked.slice(3).forEach(r => tried.push({ sig: sig(r.c.team), desc: r.c.desc, kind: r.c.kind, screen: r.s - incS, confirmed: null }));
+      ranked.slice(3).forEach(r => tried.push({ sig: sig(r.c.team), desc: r.c.desc, kind: r.c.kind, phase: phase.id, screen: r.s - incS, confirmed: null }));
       // confirmation of the top 3 on the full field, paired with the incumbent on the same seeds
       const top = ranked.slice(0, 3);
       const all25 = field.map((_, j) => j); const seed2 = seedBase + gen * 100000 + 50000;
@@ -172,12 +277,13 @@
         all25.forEach((j, k) => { const pc = sh(cs[i + 1][k]), pi = sh(cs[0][k]); vv += W[j] * W[j] * (pc * (1 - pc) + pi * (1 - pi)) / 6; });
         const se = Math.sqrt(vv) + 1e-9;
         const z = diff / se;
-        tried.push({ sig: sig(t.c.team), desc: t.c.desc, kind: t.c.kind, screen: t.s - incS, confirmed: diff, z });
+        const verdict = Math.abs(diff) <= Math.max(tieMargin, 1.0 * se) ? 'too-close' : (diff > 0 ? 'better' : 'worse');
+        tried.push({ sig: sig(t.c.team), desc: t.c.desc, kind: t.c.kind, phase: phase.id, screen: t.s - incS, confirmed: diff, z, verdict });
         if (diff > bestD) { bestD = diff; bestI = i; bestZ = z; }
       });
-      if (bestI >= 0 && bestD >= 0.03 && bestZ >= 1.0) {
+      if (bestI >= 0 && bestD >= Math.max(tieMargin, 0.03) && bestZ >= 1.0) {
         inc = Core.clone(top[bestI].c.team);
-        accepted.push({ gen, desc: top[bestI].c.desc, kind: top[bestI].c.kind, diff: bestD, z: bestZ });
+        accepted.push({ gen, phase: phase.id, desc: top[bestI].c.desc, kind: top[bestI].c.kind, diff: bestD, z: bestZ });
         keepSig.add(sig(inc));
       }
       if (ctx.onCheckpoint) ctx.onCheckpoint({ gen, inc, tried: tried.slice(-200), spent, accepted });
@@ -186,12 +292,35 @@
     // final validation: fresh seeds, paired, original vs evolved, both with the same pick rule
     report('validate');
     const all25 = field.map((_, j) => j);
-    const vs = await scoreTeams(pool, [team0, inc], all25, field, W, 16, seedBase + 9000000, starId, (r) => { done += r.n; spent += r.n; report('validate'); });
-    const a = vs[0], b = vs[1];
+    const vRaw = await scoreTeamsRaw(pool, [team0, inc], all25, field, 16, seedBase + 9000000, starId, (r) => { done += r.n; spent += r.n; report('validate'); }, hasEvalStats);
+    const a = vRaw.rates[0], b = vRaw.rates[1];
     const d = a.map((_, k) => b[k] - a[k]); const diff = wmean(d, all25, W);
     let v = 0; all25.forEach((j, k) => { v += W[j] * W[j] * (a[k] * (1 - a[k]) + b[k] * (1 - b[k])) / 16; });
     const se = Math.sqrt(v);
-    return { evolved: inc, original: team0, changed: sig(inc) !== sig(team0), accepted, tried: tried.slice(-60), gens: gen, games: spent, seconds: (Date.now() - t0) / 1000, validation: { origWR: wmean(a, all25, W), evoWR: wmean(b, all25, W), diff, se, z: diff / (se || 1), gamesPerSide: all25.length * 16 } };
+
+    let finalSummary = null, promoteCheck = null;
+    if (hasEvalStats) {
+      const origTracker = globalThis.EvalStats.createTracker(team0);
+      const evoTracker = globalThis.EvalStats.createTracker(inc);
+      all25.forEach(j => {
+        const r0 = vRaw.res[`e|0|${j}`];
+        const r1 = vRaw.res[`e|1|${j}`];
+        if (r0 && Array.isArray(r0.summaries)) r0.summaries.forEach(gs => globalThis.EvalStats.recordGame(origTracker, gs));
+        if (r1 && Array.isArray(r1.summaries)) r1.summaries.forEach(gs => globalThis.EvalStats.recordGame(evoTracker, gs));
+      });
+      const origSum = globalThis.EvalStats.summarize(origTracker);
+      finalSummary = globalThis.EvalStats.summarize(evoTracker);
+      const starCfg = starSpecies.length ? { species: starSpecies, minBringRate: cfg.share == null ? 0.35 : cfg.share } : { species: [], minBringRate: 0.5 };
+      finalSummary.starCheck = globalThis.EvalStats.passesStarRule(finalSummary, starCfg);
+      finalSummary.score = globalThis.EvalStats.scoreWithStarPenalty(finalSummary, starCfg);
+      promoteCheck = globalThis.EvalStats.shouldPromote(finalSummary, origSum, eCfg);
+    }
+
+    return {
+      evolved: inc, original: team0, changed: sig(inc) !== sig(team0), accepted, tried: tried.slice(-60), gens: gen, games: spent, seconds: (Date.now() - t0) / 1000,
+      validation: { origWR: wmean(a, all25, W), evoWR: wmean(b, all25, W), diff, se, z: diff / (se || 1), gamesPerSide: all25.length * 16 },
+      finalSummary, starSpecies, promoteCheck, phaseLog,
+    };
   }
 
   globalThis.Evolve = { evolveTeam, neighbours, BUDGET_GAMES, presets };
