@@ -12,6 +12,13 @@
 
   function mulberry(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
   const parseStat = (arr) => (arr || []).map(x => String(x).replace(/\s+\d+(\.\d+)?%?$/, '')).filter(Boolean);
+  // meta usage for a species, from its own row and from its Mega rows ("Heatran" and "Heatran-Mega"), own row first
+  function statsFor(meta, species, key) {
+    const ss = (meta && meta.setStats) || {}; const out = [];
+    Object.keys(ss).filter(k => k === species || k.indexOf(species + '-Mega') === 0).sort((a, b) => (a === species ? 0 : 1) - (b === species ? 0 : 1))
+      .forEach(k => parseStat(ss[k] && ss[k][key]).forEach(v => { if (out.indexOf(v) < 0) out.push(v); }));
+    return out;
+  }
   const SP = { hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0 };
 
   function getEvolveCfg(cfg) {
@@ -95,7 +102,7 @@
       const lock = cfg.lock[i] || {}, allow = cfg.allow[i] || {};
       // items
       if (!lock.item && allow.item !== false) {
-        const metaItems = parseStat(meta.setStats && meta.setStats[s.species] && meta.setStats[s.species].items);
+        const metaItems = statsFor(meta, s.species, 'items');
         const cand = new Set([...metaItems, ...GENERIC_ITEMS, ...teamWeak.map(t => BERRY[t])]);
         sp.mg.forEach(m => cand.add(m.stone));
         for (const it of cand) {
@@ -106,7 +113,7 @@
       }
       // moves
       if (allow.moves !== false) {
-        const metaMoves = parseStat(meta.setStats && meta.setStats[s.species] && meta.setStats[s.species].moves);
+        const metaMoves = statsFor(meta, s.species, 'moves');
         const legalMoves = new Set(sp.m);
         const pool = new Set(metaMoves.filter(m => legalMoves.has(m)));
         UTILITY.forEach(m => { if (legalMoves.has(m)) pool.add(m); });
