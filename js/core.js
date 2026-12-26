@@ -28,11 +28,20 @@
   // species added or changed by a database patch: the engine's own validator does not know them, so its complaints about them are dropped
   const PATCHED = new Set();
   function setPatched(names) { PATCHED.clear(); (names || []).forEach(n => PATCHED.add(n)); }
+  // true when `text` names the species `name` as a whole name (so "Ursaluna" does not also match "Ursaluna-Bloodmoon")
+  function mentionsSpecies(text, name) {
+    const isNamePart = (c) => !!c && /[A-Za-z0-9-]/.test(c);
+    for (let from = 0; ;) {
+      const i = text.indexOf(name, from); if (i < 0) return false;
+      if (!isNamePart(text[i - 1]) && !isNamePart(text[i + name.length])) return true;
+      from = i + 1;
+    }
+  }
   function validate(sets) {
     if (!sets || !sets.length) return ['The team is empty.'];
     try {
       let out = validator().validateTeam(clone(sets)) || [];
-      if (PATCHED.size) out = out.filter(p => ![...PATCHED].some(n => p.includes(n)));
+      if (PATCHED.size) out = out.filter(p => ![...PATCHED].some(n => mentionsSpecies(p, n)));
       return out;
     } catch (e) { return ['Could not validate: ' + (e && e.message || e)]; }
   }
