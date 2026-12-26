@@ -178,7 +178,7 @@
     let achieved = baseShare;
     if (star >= 0 && baseShare < share) {
       // fractional knapsack: flip the opponents where bringing the star is cheapest per unit of share
-      const cand = rows.filter(r => !hasStar(r.best) && r.bestStar >= 0).sort((a, b) => (a.cost / W[a.j]) - (b.cost / W[b.j]));
+      const cand = rows.filter(r => !hasStar(r.best) && r.bestStar >= 0).sort((a, b) => a.cost - b.cost);
       for (const r of cand) {
         if (achieved >= share - 1e-12) break;
         const need = share - achieved;
