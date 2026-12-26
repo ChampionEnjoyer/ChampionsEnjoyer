@@ -66,6 +66,18 @@ ${UI.whereChooser(games)}
     return h + '</div>';
   };
 
+  function renderMonRolesHtml(summary, starSpecies) {
+    if (!summary || !Array.isArray(summary.monStats)) return '';
+    const stars = new Set(starSpecies || []);
+    const rows = summary.monStats.map(m => {
+      const starTag = stars.has(m.species) ? ' <span class="pill gold">Star</span>' : '';
+      const roleCls = m.role === 'Core' ? 'good' : m.role === 'Bench' ? 'bad' : '';
+      const vs = (m.bestVs || []).map(x => `${esc(x.species)} (${Math.round(x.share * 100)}%)`).join(', ') || '—';
+      return `<tr><td><b>${esc(m.species)}</b>${starTag}</td><td><span class="pill ${roleCls}">${esc(m.role)}</span></td><td class="mono">${(m.bringRate * 100).toFixed(0)}%</td><td class="mono">${(m.leadRateWhenBrought * 100).toFixed(0)}%</td><td class="mono">${m.kosPerGame.toFixed(2)}</td><td class="mono">${(m.aliveRateWhenBrought * 100).toFixed(0)}%</td><td class="small muted">${vs}</td></tr>`;
+    }).join('');
+    return `<div class="card"><h3>How the AI uses this team</h3><p class="small muted">Based on ${summary.games.toLocaleString()} self-play games — use as direction, not an oracle. Gaps ≤0.5% may be noise.</p><div class="scroll"><table class="tbl"><thead><tr><th>Pokémon</th><th>Role</th><th>Bring</th><th>Lead</th><th>KOs/g</th><th>Alive end</th><th>Brought vs</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+  }
+
   function resultHtml(t) {
     const e = t.evo; if (!e) return '<div class="card"><h3>No result yet</h3></div>';
     const I = UI.Info;
@@ -89,6 +101,7 @@ ${UI.whereChooser(games)}
       if (e.h2h) bits.push(`Head to head, the champion won ${pct(e.h2h.rate)}% of ${e.h2h.n} games against your original.`);
       if (bits.length || fin.length) h += `<div class="card"><h3>Tournament check</h3>${bits.map(b => `<p>${esc(b)}</p>`).join('')}${fin.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Finalist, last epoch</th><th>Field</th><th>Head to head</th></tr></thead><tbody>${fin.map(b => `<tr><td>${link(b.desc)}</td><td class="mono">${pct(b.field)}%</td><td class="mono">${pct(b.h2h)}%</td></tr>`).join('')}</tbody></table></div>` : ''}</div>`;
     }
+    if (e.finalSummary) h += renderMonRolesHtml(e.finalSummary, e.starSpecies || []);
     if (e.accepted.length) h += `<div class="card"><h3>Changes kept</h3><ul>${e.accepted.map(a => `<li>${link(a.desc)} <span class="muted small">${a.diff == null ? '' : `(round ${a.gen}, +${(a.diff * 100).toFixed(1)} points on its confirm test)`}</span></li>`).join('')}</ul></div>`;
     const tried = (e.tried || []).filter(x => x.confirmed != null).sort((a, b) => b.confirmed - a.confirmed).slice(0, 12);
     if (tried.length) h += `<details class="card ex"><summary>What else was tested (${(e.tried || []).length} changes)</summary><div class="scroll"><table class="tbl"><thead><tr><th>Change</th><th>Confirm test</th></tr></thead><tbody>${tried.map(x => `<tr><td>${link(x.desc)}</td><td class="mono">${x.confirmed >= 0 ? '+' : ''}${(x.confirmed * 100).toFixed(1)}</td></tr>`).join('')}</tbody></table></div><p class="muted small">Single tests carry roughly ±4 points of noise, which is why a change must clear a threshold and the final check uses new games.</p></details>`;
