@@ -136,7 +136,9 @@ async function main() {
   const fieldN = rawField === '' ? 0 : parseInt(rawField, 10);
   if (rawField !== '' && (!/^\d+$/.test(rawField) || !Number.isInteger(fieldN) || fieldN < 2)) die(`field must be a whole number of at least 2 (or blank for all teams), got "${rawField}".`);
   const deadlineMin = Math.max(0.05, +opt('deadline-min', 'DEADLINE_MIN', 110));
-  const seed = parseInt(opt('seed', 'INPUT_SEED', '77000'), 10);
+  // No seed given: pick a fresh one so every run explores differently. It is saved in the result, so a run can be repeated with --seed.
+  const seedRaw = String(opt('seed', 'INPUT_SEED', '')).trim();
+  const seed = seedRaw === '' ? 1000 + crypto.randomInt(0, 100000000) : parseInt(seedRaw, 10);
   const threads = Math.max(1, Math.min(8, parseInt(opt('threads', 'THREADS', String(os.availableParallelism ? os.availableParallelism() : os.cpus().length)), 10) || 1));
 
   // 1. settings
