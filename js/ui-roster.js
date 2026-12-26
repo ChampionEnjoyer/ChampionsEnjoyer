@@ -57,6 +57,51 @@
     return tot ? out.map(v => v / tot) : null;
   }
 
+
+  // ---------- Mega check ----------
+  const mcCapable = (s) => { const sp = Core.specInfo(s.species); return !!(sp && sp.mg && sp.mg.length); };
+  const mcBudget = () => (MegaCheck.BUDGETS[A.mcBudget] && !MegaCheck.BUDGETS[A.mcBudget].hidden ? A.mcBudget : 'standard');
+  const mcWhen = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : UI.fmtDate(ms); };
+  function mcRowHtml(row) {
+    const pill = row.verdict === 'alt-better' ? `<span class="pill gold">Switch to ${esc(row.alts.slice().sort((a, b) => b.diff - a.diff)[0].label)}</span>` : row.verdict === 'base-better' ? `<span class="pill good">Keep ${esc(row.currentLabel)}</span>` : '<span class="pill">No clear gap</span>';
+    const bp = (x) => (x * 100).toFixed(1) + '%';
+    const alts = row.alts.map(a => `<tr><td>${esc(a.label)}${a.mega ? ' <span class="tag gold">Mega</span>' : ''}</td><td class="mono">${bp(a.wr)}</td><td class="mono">${MegaCheck.pts(a.diff)}</td><td class="mono muted">${MegaCheck.pts(a.lo)} to ${MegaCheck.pts(a.hi)}</td></tr>`).join('');
+    const tried = row.tried.map(x => `${esc(x.item)} ${Math.round(x.screen * 100)}%`).join(' · ');
+    return `<div class="card flat" style="margin-top:8px"><div class="row spread"><b>${esc(row.species)}</b>${pill}</div>
+ <p class="small" style="margin:6px 0">${esc(row.headline)}</p>
+ <div class="scroll"><table class="tbl"><thead><tr><th>Option</th><th>Win rate</th><th>vs current</th><th>95% range</th></tr></thead><tbody>
+ <tr><td>${esc(row.currentLabel)}${row.holdsStone ? ' <span class="tag gold">Mega</span>' : ''} <span class="muted">(current)</span></td><td class="mono">${bp(row.base.wr)}</td><td class="mono muted">—</td><td class="mono muted">${row.base.n.toLocaleString()} games</td></tr>${alts}</tbody></table></div>
+ <details class="drawer"><summary>Every item tried in the quick screen</summary><p class="small muted" style="margin:6px 0 0">Win rate of ${esc(row.species)}'s team in short games, held back by noise. Only the best were replayed above. ${tried}</p></details></div>`;
+  }
+  function megaCardHtml(t) {
+    const capable = t.sets.map((s, i) => mcCapable(s) ? i : -1).filter(i => i >= 0);
+    if (!capable.length) return '';
+    const holders = t.sets.filter(s => Core.megaOf(s)).length;
+    const b = mcBudget(), F = (A.meta && A.meta.teams ? A.meta.teams.length : 25), busy = UI.runBusy();
+    const mc = t.megaCheck && t.megaCheck.sig === UI.teamSig(t.sets) ? t.megaCheck : null;
+    const est = (n, teamRow) => { const g = MegaCheck.estimateGames(b, n, F, teamRow); const r = PoolKit.etaRange(g, UI.gpsKnown(), true); return `about ${(Math.round(g / 100) * 100).toLocaleString()} games${r ? ', ' + PoolKit.fmtRange(r) : ''}`; };
+    let h = `<div class="card"><h3>Mega check</h3><p class="muted small">Only one Pokémon can Mega Evolve in a battle, and the Mega Stone takes the item slot. This tests whether the Mega is better than the best other item for a Pokémon, using the same games against the ${F} most used teams. The Pokémon is always brought, so the gap is about the item and not about being left at home.</p>
+ <div class="row tight" style="margin:8px 0" role="group" aria-label="Depth">${Object.keys(MegaCheck.BUDGETS).filter(k => !MegaCheck.BUDGETS[k].hidden).map(k => `<button class="chip-btn" aria-pressed="${k === b}" data-act="mega-depth" data-b="${k}">${esc(MegaCheck.BUDGETS[k].label)}</button>`).join('')}</div>
+ <div class="small muted">At this depth it usually catches ${esc(MegaCheck.BUDGETS[b].note)}. A smaller real gap can look like noise.</div>
+ <div class="row tight" style="margin-top:10px">${holders ? `<button class="btn primary small" data-act="mega-run" data-slot="" ${busy ? 'disabled' : ''}>Check ${holders === 1 ? 'the Mega' : 'all ' + holders + ' Megas'}</button><span class="small muted">${est(holders, holders > 0)}</span>` : '<span class="small muted">No Pokémon here holds a Mega Stone. Use the button on a Pokémon below to test whether giving it one would help.</span>'}</div>`;
+    if (t.megaCheck && !mc) h += '<div class="small muted" style="margin-top:8px">The team was edited after the last Mega check, so that result is hidden. Run it again to see a current one.</div>';
+    if (mc) {
+      h += `<div class="small muted" style="margin:10px 0 0">Checked ${esc(mcWhen(mc.at))} at ${esc(MegaCheck.BUDGETS[mc.budget] ? MegaCheck.BUDGETS[mc.budget].label : mc.budget)} depth.</div>`;
+      if (mc.team) {
+        const tm = mc.team; const pill = tm.verdict === 'mega-better' ? '<span class="pill good">Megas help</span>' : tm.verdict === 'free-better' ? '<span class="pill gold">Megas cost wins</span>' : '<span class="pill">No clear gap</span>';
+        h += `<div class="card flat" style="margin-top:8px"><div class="row spread"><b>Whole team</b>${pill}</div><p class="small" style="margin:6px 0">${esc(tm.headline)}</p><div class="small muted">The Mega-free version swaps ${tm.changed.map(c => `${esc(c.species)} to ${esc(c.item)}`).join(', ')}. Win rate with the Megas ${(tm.base.wr * 100).toFixed(1)}%, without ${(tm.free.wr * 100).toFixed(1)}%, over ${tm.base.n.toLocaleString()} games each.</div></div>`;
+      }
+      h += mc.rows.map(mcRowHtml).join('');
+    }
+    return h + '</div>';
+  }
+  const mcCardButton = (t, i, s) => {
+    if (!mcCapable(s)) return '';
+    const mc = t.megaCheck && t.megaCheck.sig === UI.teamSig(t.sets) ? t.megaCheck : null; const row = mc && mc.rows.find(r => r.slot === i);
+    const note = row ? `<span class="pill ${row.verdict === 'base-better' ? 'good' : row.verdict === 'alt-better' ? 'gold' : ''}">${row.verdict === 'base-better' ? 'Keep ' + esc(row.currentLabel) : row.verdict === 'alt-better' ? 'Item swap helps' : 'No clear gap'}</span>` : '';
+    return `<div class="row tight" style="margin-top:8px"><button class="btn small" data-act="mega-run" data-slot="${i}" ${UI.runBusy() ? 'disabled' : ''}>Mega check</button>${note}</div>`;
+  };
+
   function rosterHtml(t) {
     const r = t.result; const fresh = r && UI.teamSig(t.sets) === r.sig;
     const rates = bringRates(t);
@@ -64,6 +109,7 @@
     const sorted = fresh ? r.marginals.map((v, i) => ({ v, i })).sort((a, b) => a.v - b.v) : [];
     let h = '<div class="stack">';
     h += '<div class="muted small">Each card is a dossier for one Pokémon: its set, its final stats at level 50, where its Speed sits against the most used Pokémon, and why its moves are there. Edit sets on the Sets tab.</div>';
+    h += megaCardHtml(t);
     t.sets.forEach((s, i) => {
       const sp = Core.specInfo(s.species); const stats = finalStats(s); if (!sp || !stats) return;
       const form = Core.battleForm(s, false); const mg = Core.megaOf(s); const nat = natureOf(s.nature);
@@ -90,6 +136,7 @@
    <div><b>Nature</b>${esc(s.nature)}${nat.plus ? ` <span class="mono dim">+${LAB[nat.plus]} −${LAB[nat.minus]}</span>` : ''}</div>
   </div>
   ${mg ? `<div class="small" style="margin-top:6px"><span class="tag gold">${esc(mg.forme)}</span> ${UI.typeChips(mg.types)} <span class="muted">${esc(mg.abilities[0])}</span></div>` : ''}
+  ${mcCardButton(t, i, s)}
  </div>
  <div style="grid-column:1 / -1">
   <div class="sp-bars" aria-label="Stat Points">${bars}</div>
@@ -194,12 +241,18 @@
 
   Object.assign(UI.actions, {
     'offmeta-run': () => runOffMeta(),
+    'mega-depth': (el) => { if (MegaCheck.BUDGETS[el.dataset.b]) { A.mcBudget = el.dataset.b; render2(); } },
+    'mega-run': (el) => {
+      const t = Store.get(A.route.id); if (!t || UI.runBusy()) return;
+      const slot = el.dataset.slot === '' || el.dataset.slot == null ? null : +el.dataset.slot;
+      UI.startMegaCheck(t.id, slot, mcBudget());
+    },
     'swap-copy': (el) => {
       const t = Store.get(A.route.id); const idea = (A.swapIdeas || [])[+el.dataset.k]; if (!t || !idea) return;
       const c = Core.clone(t); const set = UI.defaultSet(idea.name); if (!set) return;
       const used = new Set(c.sets.filter((_, i) => i !== idea.out).map(s => s.item)); if (used.has(set.item)) set.item = '';
       c.sets[idea.out] = set; let star = t.star; if (star === idea.out) star = -1;
-      const n = Store.saveTeam(Object.assign(c, { id: Store.newId(), name: `${t.name} with ${idea.name}`, star, createdAt: Date.now(), result: null, evo: null, guideText: null, offCheck: null }));
+      const n = Store.saveTeam(Object.assign(c, { id: Store.newId(), name: `${t.name} with ${idea.name}`, star, createdAt: Date.now(), result: null, evo: null, guideText: null, offCheck: null, megaCheck: null }));
       UI.toast('Copy made. Run the simulation to test it.'); UI.go('team', n.id || c.id, 'sets');
     },
   });
