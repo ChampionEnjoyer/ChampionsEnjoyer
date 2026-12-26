@@ -1,5 +1,7 @@
 // Simulation worker. Receives {kind:'job', job} and answers {kind:'done', id, res} or {kind:'error', id, error}.
-importScripts('engine.js', 'enginepatch.js', 'bot.js', 'sim.js');
+// Load bot.js and sim.js with the same ?v= tag this worker was started with, so a site update is picked up at once.
+const q = (self.location && /^\?v=[\w.-]+$/.test(self.location.search)) ? self.location.search : '';
+importScripts('engine.js', 'enginepatch.js', 'bot.js' + q, 'sim.js' + q);
 self.postMessage({ kind: 'ready' });
 self.onmessage = (ev) => {
   const m = ev.data;
