@@ -3,6 +3,8 @@
 (function () {
   'use strict';
 
+  // The ?v= cache-busting tag of the page's own ui.js, so workers load the same fresh sim.js and bot.js (the big engine files stay unversioned).
+  const VQ = (() => { try { const s = document.querySelector('script[src*="js/ui.js"]'); const m = s && /[?&]v=([\w.-]+)/.exec(s.src); return m ? '?v=' + m[1] : ''; } catch (e) { return ''; } })();
   const CAL_KEY = 'pcs.calibration.v1';
   const readCal = () => { try { return JSON.parse(localStorage.getItem(CAL_KEY) || 'null'); } catch (e) { return null; } };
   const writeCal = (c) => { try { localStorage.setItem(CAL_KEY, JSON.stringify(c)); } catch (e) { /* storage unavailable */ } };
@@ -49,7 +51,7 @@
       if (this.ready) return this.ready;
       this.ready = (async () => {
         if (typeof Worker !== 'undefined') {
-          try { await this._spawn(() => new Worker(this.base + 'js/worker.js')); this.mode = 'workers'; return; } catch (e) { this._killAll(); }
+          try { await this._spawn(() => new Worker(this.base + 'js/worker.js' + VQ)); this.mode = 'workers'; return; } catch (e) { this._killAll(); }
           try { const url = await this._blobUrl(); await this._spawn(() => new Worker(url)); this.mode = 'blob-workers'; return; } catch (e) { this._killAll(); }
         }
         this.mode = 'main-thread'; this.size = 1;
@@ -58,7 +60,7 @@
     }
     async _blobUrl() {
       const files = ['js/engine.js', 'js/enginepatch.js', 'js/bot.js', 'js/sim.js'];
-      const texts = await Promise.all(files.map(f => fetch(this.base + f).then(r => { if (!r.ok) throw new Error(f); return r.text(); })));
+      const texts = await Promise.all(files.map(f => fetch(this.base + f + (/engine(patch)?\.js$/.test(f) ? '' : VQ)).then(r => { if (!r.ok) throw new Error(f); return r.text(); })));
       const src = texts.join('\n;\n') + '\nself.postMessage({kind:"ready"});self.onmessage=(ev)=>{const m=ev.data;if(m.kind==="patch"){try{self.EnginePatch.apply(m.patch)}catch(e){}return}if(m.kind!=="job")return;try{const t0=Date.now();const res=self.Sim.runMatch(m.job);res.ms=Date.now()-t0;self.postMessage({kind:"done",id:m.job.id,res})}catch(e){self.postMessage({kind:"error",id:m.job.id,error:String(e&&e.stack||e)})}};';
       return URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
     }
@@ -95,12 +97,14 @@
     }
     _run(jobs, onResult) {
       this.cancelled = false;
+      const token = this._runToken = (this._runToken || 0) + 1;
       return new Promise(async (resolve, reject) => {
         await this.init();
         const out = {}; let next = 0, done = 0; const total = jobs.length; let running = 0; let fatal = null;
         const finish = () => { if (this.cancelled) { reject(new Error('cancelled')); return true; } if (fatal) { reject(fatal); return true; } if (done === total) { resolve(out); return true; } return false; };
         if (!total) { resolve(out); return; }
         const pump = () => {
+          if (token !== this._runToken) return; // a newer run owns the workers now
           if (finish()) return;
           if (this.paused) return;
           if (this.mode === 'main-thread') { if (!this._mainBusy) mainLoop(); return; }
@@ -110,6 +114,7 @@
             w.onmessage = (ev) => {
               const m = ev.data; if (m.kind !== 'done' && m.kind !== 'error') return;
               w._busy = false; running--;
+              if (token !== this._runToken) { if (this._kick) this._kick(); return; } // late answer of a cancelled run: free the worker, ignore the result
               if (m.kind === 'error') fatal = new Error(m.error); else { out[m.id] = m.res; done++; this.meter.add(m.res.n); if (onResult) onResult(m.res); }
               pump();
             };
@@ -118,12 +123,12 @@
         };
         const mainLoop = async () => {
           this._mainBusy = true;
-          while (next < total && !this.paused && !this.cancelled && !fatal) {
+          while (token === this._runToken && next < total && !this.paused && !this.cancelled && !fatal) {
             const job = jobs[next++];
             try { const res = globalThis.Sim.runMatch(job); out[job.id] = res; done++; this.meter.add(res.n); if (onResult) onResult(res); } catch (e) { fatal = e; }
             await new Promise(r => setTimeout(r, 0));
           }
-          this._mainBusy = false; finish();
+          this._mainBusy = false; if (token !== this._runToken) { if (this._kick) this._kick(); return; } finish();
         };
         this._kick = pump;
         pump();
