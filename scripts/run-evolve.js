@@ -14,7 +14,7 @@ const { Worker, isMainThread, parentPort, workerData } = require('worker_threads
 
 const SITE = path.resolve(__dirname, '..');              // repository root: holds js/ and data/
 const WORKER_SCRIPTS = ['engine.js', 'enginepatch.js', 'bot.js', 'sim.js'];
-const MAIN_SCRIPTS = ['engine.js', 'enginepatch.js', 'bot.js', 'sim.js', 'core.js', 'db.js', 'pool.js', 'evaluate.js', 'evolve.js', 'tournament.js'];
+const MAIN_SCRIPTS = ['engine.js', 'enginepatch.js', 'bot.js', 'sim.js', 'core.js', 'db.js', 'pool.js', 'evolve-config.js', 'set-guard.js', 'eval-stats.js', 'evaluate.js', 'evolve.js', 'tournament.js'];
 
 // The browser scripts expect `globalThis`, `self`, TextEncoder, timers and crypto. Nothing else is needed.
 function newContext(files) {
@@ -76,7 +76,7 @@ class NodePool {
   }
   beginRun() { this.meter = new PoolKit.Meter(this.meter.gps()); }
   lastGps() { return this.meter.gps(); }
-  static key(job) { return crypto.createHash('sha1').update(JSON.stringify([job.A, job.B, job.n, job.seed, job.mustA || null, job.mustB || null])).digest('base64').slice(0, 14); }
+  static key(job) { return crypto.createHash('sha1').update(JSON.stringify([job.A, job.B, job.n, job.seed, job.mustA || null, job.mustB || null, job.track ? 1 : 0])).digest('base64').slice(0, 14); }
   run(jobs, onResult) { const p = this.chain.then(() => this._run(jobs, onResult)); this.chain = p.catch(() => { }); return p; }
   _run(jobs, onResult) {
     return new Promise((resolve, reject) => {
@@ -107,7 +107,7 @@ class NodePool {
             if (m.id !== item.job.id) return; w.off('message', handler); w._busy = false; inflight--;
             if (m.error) { fail(new Error(m.error)); return; }
             const res = m.res; out[item.job.id] = res; this.meter.add(res.n); this.playedGames += res.n;
-            this.cache.set(item.k, { a: res.a, b: res.b, t: res.t, n: res.n, turns: res.turns, leadsA: res.leadsA, picksA: res.picksA });
+            this.cache.set(item.k, { a: res.a, b: res.b, t: res.t, n: res.n, turns: res.turns, leadsA: res.leadsA, picksA: res.picksA, summaries: res.summaries || undefined });
             if (onResult) { try { onResult(res); } catch (e) { fail(e); return; } }
             pump();
           };
@@ -226,6 +226,7 @@ async function main() {
     changed: out ? out.changed : !!partial && Core.exportTeam(partial) !== original,
     validation: v, accepted, originalSets: sets, evolvedSets, offMeta: out && out.offMeta || null, h2hVsOriginal: out && out.h2hVsOriginal || null,
     board: out && out.board || null, history: out && out.history || null, tried: out && out.tried || null, rounds: out ? out.gens : (checkpoint ? (checkpoint.gen != null ? checkpoint.gen : checkpoint.epoch) : null),
+    finalSummary: out && out.finalSummary || null, starSpecies: out && out.starSpecies || [], promoteCheck: out && out.promoteCheck || null, phaseLog: out && out.phaseLog || null,
   };
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, 'result.json'), JSON.stringify(result, null, 1));
