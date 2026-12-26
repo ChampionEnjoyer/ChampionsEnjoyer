@@ -66,7 +66,7 @@
     const seed2 = seedBase + 500000;
     const addConf = (pi, j) => { const id = `c|${pi}|${j}`; if (need.has(id)) return; need.add(id); if (!results[id]) jobs2.push({ id, A: team, B: field[j].team, n: b.g2, seed: seed2 + j * 1000, mustA: picks[pi].map(i => ids[i]) }); };
     plan.rows.forEach(r => { addConf(r.best, r.j); if (r.mix > 0) addConf(r.bestStar, r.j); addConf(fixedPick, r.j); });
-    field.forEach((f, j) => { const id = `b|${j}`; if (!results[id]) jobs2.push({ id, A: team, B: f.team, n: b.g2, seed: seed2 + j * 1000, track: hasEvalStats }); });
+    field.forEach((f, j) => { const id = `b|${j}`; if (results[id] && hasEvalStats && !Array.isArray(results[id].summaries)) { doneGames -= results[id].n || 0; delete results[id]; } if (!results[id]) jobs2.push({ id, A: team, B: f.team, n: b.g2, seed: seed2 + j * 1000, track: hasEvalStats }); });
     est.total = doneGames + jobs2.reduce((a, j) => a + j.n, 0); // exact now
     prog(2);
     await pool.run(jobs2, onRes);
