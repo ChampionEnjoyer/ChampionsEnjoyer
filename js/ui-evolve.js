@@ -79,7 +79,7 @@ ${UI.whereChooser(games)}
   }
 
   function resultHtml(t) {
-    const e = t.evo; if (!e) return '<div class="card"><h3>No result yet</h3></div>';
+    const e = t.evo; if (!e) return '<div class="card"><h3>No result yet</h3><p class="muted small">A run that is stopped before it finishes leaves no result.</p><button class="btn primary" data-act="wiz-restart">Evolve again</button></div>';
     const I = UI.Info;
     const link = (s) => I ? I.linkify(s) : esc(s);
     const v = e.validation; const lo = (v.diff - 1.96 * v.se) * 100, hi = (v.diff + 1.96 * v.se) * 100;
@@ -127,7 +127,7 @@ ${UI.whereChooser(games)}
     'wiz-restart': () => { initWiz(team()); UI.rerender(); },
     'wiz-start': () => {
       const w = A.wiz; const t = team();
-      const cfg = { autoApply: w.autoApply !== false, keep: w.keep.slice(), lock: w.lock.map(l => ({ item: l.item, ability: l.ability, nature: l.nature, sp: l.sp, moves: l.moves.slice() })), allow: w.allow.map(a => Object.assign({}, a)), allowSwap: w.allowSwap, starIndex: w.starIndex, share: w.share, budget: w.budget, mode: (w.mode === 'tournament' || isTour(w.budget)) ? 'tournament' : 'evolve', seed: 77000 + Math.floor(Date.now() / 1000) % 1000 };
+      const cfg = { autoApply: w.autoApply !== false, keep: w.keep.slice(), lock: w.lock.map(l => ({ item: l.item, ability: l.ability, nature: l.nature, sp: l.sp, moves: l.moves.slice() })), allow: w.allow.map(a => Object.assign({}, a)), allowSwap: w.allowSwap, starIndex: w.starIndex, share: w.share, budget: w.budget, mode: (w.mode === 'tournament' || isTour(w.budget)) ? 'tournament' : 'evolve', seed: 1000 + Math.floor(Math.random() * 100000000) };
       if (A.where === 'server' && UI.queueAvailable()) { UI.enqueueEvolve(t, cfg).then(ok => { if (ok) { location.hash = 'team-' + t.id + '-sets'; } }); return; }
       UI.startEvolve(t.id, cfg);
     },
