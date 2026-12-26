@@ -149,7 +149,7 @@
   // ---------- runs ----------
   function wake() { try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { A.wakeLock = l; }).catch(() => { }); } catch (e) { /* ignore */ } }
   function unwake() { try { if (A.wakeLock) { A.wakeLock.release(); A.wakeLock = null; } } catch (e) { /* ignore */ } }
-  const compactResults = (res) => { const o = {}; for (const k in res) { const r = res[k]; o[k] = k[0] === 's' ? [r.a, r.b, r.t, r.n] : { a: r.a, b: r.b, t: r.t, n: r.n, leadsA: r.leadsA }; } return o; };
+  const compactResults = (res) => { const o = {}; for (const k in res) { const r = res[k]; if (k[0] === 's') { o[k] = [r.a, r.b, r.t, r.n]; } else { const entry = { a: r.a, b: r.b, t: r.t, n: r.n, leadsA: r.leadsA }; if (k[0] === 'b' && Array.isArray(r.summaries)) entry.summaries = r.summaries; o[k] = entry; } } return o; };
   const expandResults = (o) => { const r = {}; for (const k in (o || {})) { const v = o[k]; r[k] = Array.isArray(v) ? { id: k, a: v[0], b: v[1], t: v[2], n: v[3], turns: 0, leadsA: {}, picksA: {} } : Object.assign({ id: k, turns: 0, picksA: {} }, v); } return r; };
   UI.runBusy = () => !!A.run;
 
