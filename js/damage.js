@@ -40,7 +40,7 @@
     const rolls = [];
     for (let k = 0; k < 16; k++) {
       b.randomizer = (d) => trunc(trunc(d * (100 - k)) / 100);
-      const mv = b.dex.getActiveMove(name); mv.willCrit = false; if (spread) mv.spreadHit = true;
+      const mv = b.dex.getActiveMove(name); if (mv.willCrit !== true) mv.willCrit = false; if (spread) mv.spreadHit = true;
       let dmg = 0;
       try { dmg = b.actions.getDamage(att, def, mv); } catch (e) { dmg = 0; }
       rolls.push(typeof dmg === 'number' ? dmg : 0);
