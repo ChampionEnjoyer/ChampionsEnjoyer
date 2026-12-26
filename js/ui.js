@@ -50,7 +50,7 @@
     try {
       bootMsg('Loading the battle engine. The first load is the slowest.', 10);
       await loadScript('js/engine.js'); await loadScript('js/enginepatch.js'); bootMsg('Loading the simulator…', 40);
-      for (const f of ['bot.js', 'sim.js', 'core.js', 'damage.js', 'replay.js', 'pool.js', 'evolve-config.js', 'set-guard.js', 'eval-stats.js', 'calc-meta.js','evaluate.js', 'evolve.js', 'tournament.js', 'charts.js', 'sprite.js', 'dex-text.js', 'db.js', 'guide.js', 'store.js', 'ui-roster.js', 'ui-combo.js', 'ui-info.js', 'ui-team.js', 'ui-evolve.js', 'ui-queue.js', 'ui-db.js', 'ui-lab.js', 'ui-replay.js']) await loadScript('js/' + f);
+      for (const f of ['bot.js', 'sim.js', 'core.js', 'damage.js', 'replay.js', 'pool.js', 'evolve-config.js', 'set-guard.js', 'eval-stats.js', 'calc-meta.js','evaluate.js', 'evolve.js', 'mega-check.js', 'tournament.js', 'charts.js', 'sprite.js', 'dex-text.js', 'db.js', 'guide.js', 'store.js', 'ui-roster.js', 'ui-combo.js', 'ui-info.js', 'ui-team.js', 'ui-evolve.js', 'ui-queue.js', 'ui-db.js', 'ui-lab.js', 'ui-replay.js']) await loadScript('js/' + f);
       const [legal, meta] = await Promise.all([fetch('data/legal.json').then(r => r.json()), fetch('data/meta.json').then(r => r.json())]);
       Core.setLegal(legal); A.legal = legal; A.meta = meta;
       const lim = /[?&]n=(\d+)/.exec(location.search); if (lim) A.meta.teams = A.meta.teams.slice(0, +lim[1]); // test hook: limit the field
@@ -206,6 +206,35 @@
   }
   UI.startEvolve = startEvolve;
 
+  // Mega check: slot = one Pokémon's position, or null for every Mega holder plus the whole-team comparison
+  async function startMegaCheck(teamId, slot, budget) {
+    if (A.run) { UI.toast('A run is already in progress.'); return; }
+    let team = Store.get(teamId); if (!team) return;
+    team = UI.fillTeam(team);
+    const problems = Core.validate(team.sets); if (problems.length) { UI.toast('Fix the legality problems first.'); return; }
+    if (!A.meta || !A.meta.teams || !A.meta.teams.length) { UI.toast('The meta field has not loaded yet.'); return; }
+    await A.pool.init();
+    const id = Store.newId(), sig = UI.teamSig(team.sets);
+    A.run = { id, kind: 'mega', teamId, budget, progress: null, paused: false, label: team.name || 'Team' };
+    const refresh = () => { if (A.route.v === 'team' && A.route.id === teamId) render(true); else softRender(); };
+    wake(); refresh();
+    try {
+      const res = await MegaCheck.run(Core.clone(team.sets), {
+        field: A.meta.teams, pool: A.pool, meta: A.meta, budget, only: slot == null ? null : slot,
+        onProgress: (p) => { if (!A.run || A.run.id !== id) return; A.run.progress = p; renderRunBar(); },
+      });
+      const cur = Store.get(teamId);
+      if (cur) {
+        if (UI.teamSig(cur.sets) !== sig) UI.toast('The team changed while the check ran, so the result was not saved.', 6000);
+        else { Store.saveTeam(Object.assign({}, cur, { megaCheck: MegaCheck.merge(cur.megaCheck, res, sig) })); UI.toast('Mega check finished'); }
+      }
+      A.gps = A.pool.lastGps() || A.gps;
+    } catch (e) {
+      if (e && e.message === 'cancelled') UI.toast('Run cancelled'); else { UI.toast('The run stopped: ' + (e && e.message || e), 6000); console.error(e); }
+    } finally { A.run = null; unwake(); refresh(); }
+  }
+  UI.startMegaCheck = startMegaCheck;
+
   // empty item or move slots are filled from the meta before a team is tested
   UI.fillTeam = (team) => {
     if (!A.meta) return team; const r = Core.fillBlanks(team.sets, A.meta); if (!r.changes.length) return team;
@@ -228,9 +257,9 @@
     const host = $('runbar-host'); if (!host) return; const r = A.run;
     if (!r) { host.innerHTML = ''; return; }
     const p = r.progress; const frac = p ? Math.min(1, (p.doneGames != null ? p.doneGames : p.spent) / Math.max(1, p.totalGames)) : 0;
-    const stage = r.mode === 'tournament' ? (p ? `Epoch ${p.gen || 1} of ${p.epochs} · ${p.stage}` : 'Starting') : r.kind === 'evolve' ? (p ? ({ search: 'Searching', screen: 'Screening changes', confirm: 'Confirming the best', generation: 'Next round', validate: 'Final check on fresh games' }[p.stage] || 'Working') + (p.gen ? ` · round ${p.gen}` : '') : 'Starting') : (p ? (p.phase === 1 ? 'Screening every pick' : 'Confirming on fresh games') : 'Starting');
+    const stage = r.mode === 'tournament' ? (p ? `Epoch ${p.gen || 1} of ${p.epochs} · ${p.stage}` : 'Starting') : r.kind === 'mega' ? (p ? p.stage : 'Starting') : r.kind === 'evolve' ? (p ? ({ search: 'Searching', screen: 'Screening changes', confirm: 'Confirming the best', generation: 'Next round', validate: 'Final check on fresh games' }[p.stage] || 'Working') + (p.gen ? ` · round ${p.gen}` : '') : 'Starting') : (p ? (p.phase === 1 ? 'Screening every pick' : 'Confirming on fresh games') : 'Starting');
     const eta = p && p.eta ? PoolKit.fmtRange(p.eta) : 'measuring speed…';
-    host.innerHTML = `<div class="runbar" role="status" aria-live="polite"><div class="inner"><div class="row spread"><div><b>${r.mode === 'tournament' ? 'Tournament' : r.kind === 'evolve' ? 'Evolving' : 'Simulating'} ${esc(r.label)}</b> <span class="muted small">${esc(stage)}</span></div><div class="row tight"><button class="btn small" data-act="run-pause">${r.paused ? 'Resume' : 'Pause'}</button><button class="btn small danger" data-act="run-cancel">Cancel</button></div></div><div class="bar" aria-hidden="true"><i style="width:${(frac * 100).toFixed(1)}%"></i></div><div class="row spread small muted"><span class="mono">${Math.round(frac * 100)}% · ${p ? (p.doneGames != null ? p.doneGames : p.spent).toLocaleString() : 0} of about ${p ? p.totalGames.toLocaleString() : '…'} games</span><span>${r.paused ? 'Paused' : (p && p.eta ? (p.eta.mid < 20 ? 'Under half a minute left' : 'About ' + esc(eta) + ' left') : 'Measuring speed…')}${p ? ' · ' + PoolKit.fmtDur(p.elapsed) + ' elapsed' : ''}</span></div><div class="muted small">Keep this page open. Progress saves automatically and you can resume on another device.</div></div></div>`;
+    host.innerHTML = `<div class="runbar" role="status" aria-live="polite"><div class="inner"><div class="row spread"><div><b>${r.mode === 'tournament' ? 'Tournament' : r.kind === 'mega' ? 'Mega check' : r.kind === 'evolve' ? 'Evolving' : 'Simulating'} ${esc(r.label)}</b> <span class="muted small">${esc(stage)}</span></div><div class="row tight"><button class="btn small" data-act="run-pause">${r.paused ? 'Resume' : 'Pause'}</button><button class="btn small danger" data-act="run-cancel">Cancel</button></div></div><div class="bar" aria-hidden="true"><i style="width:${(frac * 100).toFixed(1)}%"></i></div><div class="row spread small muted"><span class="mono">${Math.round(frac * 100)}% · ${p ? (p.doneGames != null ? p.doneGames : p.spent).toLocaleString() : 0} of about ${p ? p.totalGames.toLocaleString() : '…'} games</span><span>${r.paused ? 'Paused' : (p && p.eta ? (p.eta.mid < 20 ? 'Under half a minute left' : 'About ' + esc(eta) + ' left') : 'Measuring speed…')}${p ? ' · ' + PoolKit.fmtDur(p.elapsed) + ' elapsed' : ''}</span></div><div class="muted small">${r.kind === 'mega' ? 'Keep this page open. This check cannot be resumed, so cancelling or closing the page means starting it again.' : 'Keep this page open. Progress saves automatically and you can resume on another device.'}</div></div></div>`;
   }
 
   // ---------- actions ----------
