@@ -3,6 +3,14 @@
   'use strict';
   const { A, esc, $ } = UI;
   const L = A.lab = { team: '', view: 'damage', weather: 'none', terrain: 'none', tw: false, twOpp: false, tr: false, unburden: false, n: 10, cache: {} };
+  L.sweeps = {};
+  L.bulk = {};
+  const calcMovePct = (atk, moveName, def) => {
+    const ctx = Dmg.setup(atk, def, { weather: L.weather, terrain: L.terrain });
+    const m = Dmg.move(ctx, moveName);
+    if (!m || m.status || m.immune) return { min: 0, max: 0 };
+    return { min: m.min, max: m.max };
+  };
   const pct = (x) => Math.round(x * 100);
 
   function threats() {
@@ -36,7 +44,9 @@
       const r = rows[i]; const ohko = r.filter(x => x.out.best && x.out.best.ohko >= 1).length; const ohkoMaybe = r.filter(x => x.out.best && x.out.best.ohko > 0).length; const hit = r.filter(x => x.inn.best && x.inn.best.ohko > 0).length;
       const form = Core.battleForm(me, false);
       return `<details class="card drawer-card" ${i === 0 ? 'open' : ''} style="padding:10px 12px"><summary style="cursor:pointer;display:flex;gap:10px;align-items:center;list-style:none">${Sprites.mon(me.species, { size: 40, types: form.types })}<span class="grow"><b style="font-family:var(--display);font-size:20px;letter-spacing:.04em;text-transform:uppercase">${esc(me.species)}</b><span class="small muted" style="display:block">Can OHKO ${ohkoMaybe} of ${th.length} threats (${ohko} for sure) · ${hit} of them can OHKO it</span></span></summary>
-<div style="margin-top:8px">${th.map((x, j) => `<div class="mrow"><div class="who">${Sprites.mon(x.n, { size: 26, types: (A.db.byName.get(x.n) || { t: [] }).t })}<span>${esc(x.n)}${x.pinned ? ' ★' : ''}</span></div><div class="pair"><div><div class="lbl">${esc(me.species)} hits</div>${dmgBar(r[j].out.best, me, x.set)}</div><div><div class="lbl">It hits back</div>${dmgBar(r[j].inn.best, x.set, me)}</div></div></div>`).join('')}</div></details>`;
+<div class="row tight" style="margin-top:8px"><button class="btn small" data-act="lab-sweep" data-i="${i}">Sweep top 70 meta</button></div>
+${L.sweeps[me.species + '|' + L.weather + '|' + L.terrain] || ''}
+<div style="margin-top:8px">${th.map((x, j) => `<div class="mrow"><div class="who">${Sprites.mon(x.n, { size: 26, types: (A.db.byName.get(x.n) || { t: [] }).t })}<span>${esc(x.n)}${x.pinned ? ' ★' : ''}</span></div><div class="pair"><div><div class="lbl">${esc(me.species)} hits</div>${dmgBar(r[j].out.best, me, x.set)}</div><div><div class="lbl">It hits back</div>${dmgBar(r[j].inn.best, x.set, me)}${r[j].inn.best && r[j].inn.best.ohko > 0 ? `<button class="btn small" style="margin-top:4px" data-act="lab-bulk" data-i="${i}" data-j="${j}">Min bulk to live</button><div class="small muted">${L.bulk[t.id + '|' + me.species + '|' + x.n + '|' + L.weather + '|' + L.terrain] || ''}</div>` : ''}</div></div></div>`).join('')}</div></details>`;
     }).join('');
     return h;
   }
@@ -88,5 +98,36 @@
     'lab-view': (el) => { L.view = el.dataset.k; UI.rerender(true); },
     'lab-tog': (el) => { L[el.dataset.k] = !L[el.dataset.k]; UI.rerender(true); },
     'lab-home': () => { location.hash = ''; },
+    'lab-sweep': (el) => {
+      if (typeof CalcMeta === 'undefined') return;
+      const t = curTeam(); if (!t) return;
+      const me = t.sets[+el.dataset.i];
+      const key = me.species + '|' + L.weather + '|' + L.terrain;
+      const parts = (me.moves || []).filter(Boolean).map(mv => {
+        const sw = CalcMeta.sweepMeta(me, mv, A.meta.teams, calcMovePct, 70);
+        const b = sw.buckets;
+        return `<div class="small" style="margin-top:4px"><b>${esc(mv)}:</b> OHKO ${b.ohko.length} · Roll ${b.roll.length} · 2HKO ${b.two.length} · 3HKO ${b.three.length} · 4+ ${b.fourPlus.length} · Imm ${b.immune.length} <span class="muted">(${sw.ms} ms)</span></div>`;
+      }).join('');
+      L.sweeps[key] = `<div class="card flat" style="margin-top:6px;padding:8px 10px">${parts || '<span class="small muted">No moves</span>'}</div>`;
+      UI.rerender(true);
+    },
+    'lab-bulk': (el) => {
+      if (typeof CalcMeta === 'undefined') return;
+      const t = curTeam(); if (!t) return;
+      const i = +el.dataset.i, j = +el.dataset.j;
+      const me = t.sets[i], th = threats()[j];
+      if (!me || !th) return;
+      const inn = Dmg.matchup(th.set, me, { weather: L.weather, terrain: L.terrain }).best;
+      if (!inn) return;
+      const stat = inn.cat === 'Physical' ? 'def' : 'spd';
+      const label = stat === 'def' ? 'Def' : 'SpD';
+      const res = CalcMeta.minBulkToSurvive(th.set, inn.name, me, stat, calcMovePct);
+      const newTotal = Core.spTotal(me) + res.extraPoints;
+      const key = t.id + '|' + me.species + '|' + th.n + '|' + L.weather + '|' + L.terrain;
+      L.bulk[key] = res.survives
+        ? `Lives ${esc(inn.name)} at ${res.targetPoints} ${label} (+${res.extraPoints}${newTotal > 66 ? `, trim ${newTotal - 66} from another stat` : ''})`
+        : `Still KO'd at 32 ${label} (check HP too)`;
+      UI.rerender(true);
+    },
   });
 })();
