@@ -1,6 +1,6 @@
 # ChampionsEnjoyer — Pokémon Champions Team Lab
 
-Build, analyze, and evolve teams right in the browser: **<paste your GitHub Pages URL here>**
+Build, analyze, and evolve teams right in the browser: **[https://championenjoyer.github.io/ChampionsEnjoyer/](https://championenjoyer.github.io/ChampionsEnjoyer/)**
 
 The browser app saves evolution checkpoints automatically (~12 seconds) so you can resume if a tab pauses. On phones and iPads, though, locking the screen or switching apps suspends browser tabs.
 
