@@ -42,8 +42,12 @@
     // 1. Dead resist berry
     const berry = RESIST_BERRIES[itemId];
     if (berry && root.Core && root.Core.typeMult) {
-      const mult = root.Core.typeMult(sp.types || [], berry.type, set.ability || '', '');
-      if (berry.requiresSE && mult <= 1) issues.push(`Dead berry: ${set.item} (${berry.type} hits for ${mult}×)`);
+      // The berry reacts to the type chart only (an ability that halves damage, like Thick Fat, does not stop it from firing).
+      // An ability that makes the holder immune to the type (like Flash Fire) still makes the berry dead.
+      const chart = root.Core.typeMult(sp.types || [], berry.type, '', '');
+      const immune = root.Core.typeMult(sp.types || [], berry.type, set.ability || '', '') === 0;
+      const mult = immune ? 0 : chart;
+      if (berry.requiresSE && (mult <= 1)) issues.push(`Dead berry: ${set.item} (${berry.type} hits for ${mult}×)`);
       if (!berry.requiresSE && mult === 0) issues.push(`Dead berry: ${set.item} (immune to ${berry.type})`);
     }
 
@@ -74,10 +78,13 @@
 
     // 6. Conflicting nature (keep separate as soft warning if utility moves like Snarl/Burning Jealousy are intentional)
     const nat = dex.natures.get(set.nature || 'Serious');
-    if (nat && nat.minus === 'spa' && specMoves.length > 0 && physMoves.length <= 1) {
+    // Moves that do not use the user's own Atk or SpA (Foul Play, Body Press, fixed damage, one-hit KOs) do not count here.
+    const scalesOwnStat = (m) => !m.overrideOffensiveStat && !m.overrideOffensivePokemon && !m.damage && !m.damageCallback && !m.ohko;
+    const atkScaling = physMoves.filter(scalesOwnStat), spaScaling = specMoves.filter(scalesOwnStat);
+    if (nat && nat.minus === 'spa' && spaScaling.length > 0 && atkScaling.length <= 1) {
       issues.push(`Nature ${nat.name} lowers SpA on a Special attacker`);
     }
-    if (nat && nat.minus === 'atk' && physMoves.length > 0 && specMoves.length === 0) {
+    if (nat && nat.minus === 'atk' && atkScaling.length > 0 && spaScaling.length === 0) {
       issues.push(`Nature ${nat.name} lowers Atk on a Physical-only set`);
     }
 
