@@ -23,7 +23,8 @@ function monValue(mon) {
 function alive(mon) { return mon && !mon.fainted && mon.hp > 0; }
 
 class Ctx {
-  constructor(battle, preview = false) {
+  constructor(battle, preview = false, opts = null) {
+    this.opts = opts || {};
     this.real = battle;
     this.sc = Battle.fromJSON(battle.toJSON());
     this.sc.send = () => {};
@@ -208,18 +209,27 @@ function fasterFrac(ctx, sideIdx, mult) {
   return n ? f / n : 0.5;
 }
 
+// How much the bot values moves whose payoff comes over several turns (Tailwind, Trick Room, redirection, Fake Out tempo).
+// 0 = the original values, 1 = tuned, 2 = tuned further (the default: Fake Out, Tailwind and Follow Me get used about as often as players use them). Set through opts.support.
+const DEFAULT_SUPPORT = 2;
+function supportLevel(ctx) { const v = ctx && ctx.opts && ctx.opts.support; return v == null ? DEFAULT_SUPPORT : v; }
+
 function supportBonus(ctx, act, sideIdx) {
   const mvd = act.mvd, id = mvd.id, mon = act.mon;
+  const SUP = supportLevel(ctx);
   const sd = ctx.real.sides[sideIdx], fd = ctx.real.sides[1 - sideIdx];
   const fa = fd.active.filter(alive);
   if (id === 'tailwind') {
     if (sd.sideConditions['tailwind']) return 0;
-    return 0.1 + 0.6 * (fasterFrac(ctx, sideIdx, 2) - fasterFrac(ctx, sideIdx, 1));
+    const gain = fasterFrac(ctx, sideIdx, 2) - fasterFrac(ctx, sideIdx, 1);
+    // it lasts four turns, so one turn of attacking is a poor trade for it when the speed doubling matters
+    return SUP ? 0.1 + 0.6 * gain + SUP * (0.2 + 0.8 * gain) : 0.1 + 0.6 * gain;
   }
   if (id === 'trickroom') {
     const f = fasterFrac(ctx, sideIdx, 1);
     const tr = ctx.real.field.pseudoWeather['trickroom'];
-    return tr ? 0.7 * (2 * f - 1) : 0.7 * (1 - 2 * f) - 0.05;
+    const k = 0.7 * (1 + SUP);
+    return tr ? k * (2 * f - 1) : k * (1 - 2 * f) - 0.05;
   }
   if (id === 'auroraveil') {
     if (sd.sideConditions['auroraveil']) return 0;
@@ -290,7 +300,13 @@ function simTurn(ctx, U0, acts, mySide) {
     if (kind === 'protect') { un.prot = Math.max(un.prot, w); bonus[si] -= 0.03 * w; continue; }
     if (kind === 'wide') { side[si].wide = Math.max(side[si].wide, w); continue; }
     if (kind === 'quick') { side[si].quick = Math.max(side[si].quick, w); continue; }
-    if (kind === 'redirect') { side[si].red = { u: e.u, p: w }; continue; }
+    if (kind === 'redirect') {
+      side[si].red = { u: e.u, p: w };
+      // the partner gets a free turn: worth something even before counting the damage that is soaked up
+      const SUPr = supportLevel(ctx); const pa = U[si * 2 + 1 - (e.u & 1)];
+      if (SUPr && pa && pa.alive > 0.5) bonus[si] += SUPr * 0.2 * w;
+      continue;
+    }
     if (kind === 'allyboost') {
       const ai = si * 2 + 1 - (e.u & 1); const au = U[ai];
       if (au && au.alive > 0.5) {
@@ -341,7 +357,7 @@ function simTurn(ctx, U0, acts, mySide) {
       }
       const d = ctx.dmg(un.mon, a.id, tu.mon, a.spread);
       if (!d || !d.per) continue;
-      if (a.id === 'fakeout' || a.id === 'firstimpression') { /* ok */ }
+      if ((a.id === 'fakeout' || a.id === 'firstimpression') && !tu.acted && supportLevel(ctx)) bonus[si] += supportLevel(ctx) * 0.22 * w * wt * (1 - pb) * d.acc; // tempo: the target loses its turn and the partner acts freely
       const eff = w * wt * (1 - pb) * d.acc;
       if (eff <= 0) continue;
       let hh = (un.hh > 0) ? 1 + 0.5 * un.hh : 1;
@@ -429,7 +445,7 @@ function chooseForceSwitch(battle, side, req) {
 
 function chooseActive(battle, side, req, rng, opts) {
   const mySideIdx = side.n, foeIdx = 1 - mySideIdx;
-  const ctx = new Ctx(battle);
+  const ctx = new Ctx(battle, false, opts);
   const U0 = baseUnits(ctx);
   const bench = benchMons(side);
   // my candidate actions per slot
