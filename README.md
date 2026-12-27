@@ -4,6 +4,14 @@ Build, analyze, and evolve teams right in the browser: **[https://championenjoye
 
 The browser app saves evolution checkpoints automatically (~12 seconds) so you can resume if a tab pauses. On phones and iPads, though, locking the screen or switching apps suspends browser tabs.
 
+## What the lab can do
+
+- **Build or fill a team.** New teams start empty. Pick Pokémon one at a time, or tap **Fill** and the lab adds Pokémon that cover your team's weak types and its missing roles (speed control, Fake Out, Intimidate), with an item and four moves on each.
+- **Evolve.** Tries small legal changes and keeps one only if it beats your current team on fresh games. With *Any legal Pokémon* on, it can also swap in Pokémon that are not on the top teams; every swap must pass a second test on 1,200 new games (z of at least 1.645) before it is kept.
+- **Mega check** (Roster tab). Tests whether the Mega Stone beats the best other item for a Pokémon.
+- **Counter test** (Roster tab). Lets the most used teams adapt to yours, then measures how much your win rate falls against them on new games. A stress test, not a forecast.
+- **Opponent play.** Both sides are played by the same game AI: a one-turn lookahead with open team sheets. It now uses Tailwind, Trick Room, Fake Out, redirection and Helping Hand the way players do. It does not bluff, scout or learn, so treat win rates as a comparison between teams, not as a prediction of ladder results.
+
 ## Run long evolutions & tournaments with your screen off (free, on your own GitHub)
 
 If you want a search to finish while your device is locked or closed, run it in your own free GitHub account using GitHub Actions—no server or credit card needed.
