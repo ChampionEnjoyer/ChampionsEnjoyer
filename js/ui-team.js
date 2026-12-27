@@ -43,12 +43,22 @@
   function setsHtml(t, problems) {
     const L = Core.LEGAL;
     let h = '';
-    if (problems.length) h += `<div class="card flat" style="border-color:var(--bad)"><b class="err">Fix these before simulating</b><ul class="err small">${problems.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>`;
+    if (problems.length && t.sets.length) h += `<div class="card flat" style="border-color:var(--bad)"><b class="err">Fix these before simulating</b><ul class="err small">${problems.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>`;
+    if (!t.sets.length) h += addBarHtml(t);
     const starOpts = t.sets.map((s, i) => `<option value="${i}"${t.star === i ? ' selected' : ''}>${esc(s.species)}</option>`).join('');
-    h += `<div class="row"><label class="f" style="min-width:200px"><span>Star Pokémon</span><select id="star" data-chg="star"><option value="-1">No star, let the plan choose freely</option>${starOpts}</select></label><label class="f" style="width:150px"><span>Minimum share of games</span><input type="number" id="share" min="10" max="100" step="5" value="${pct(t.share == null ? 0.35 : t.share)}" data-chg="share" ${t.star >= 0 ? '' : 'disabled'}></label></div>`;
+    if (t.sets.length) h += `<div class="row"><label class="f" style="min-width:200px"><span>Star Pokémon</span><select id="star" data-chg="star"><option value="-1">No star, let the plan choose freely</option>${starOpts}</select></label><label class="f" style="width:150px"><span>Minimum share of games</span><input type="number" id="share" min="10" max="100" step="5" value="${pct(t.share == null ? 0.35 : t.share)}" data-chg="share" ${t.star >= 0 ? '' : 'disabled'}></label></div>`;
     h += '<div class="stack" style="margin-top:12px">' + t.sets.map((s, i) => setCard(t, s, i)).join('') + '</div>';
-    if (t.sets.length < 6) h += '<div style="margin-top:12px"><button class="btn" data-act="add-mon">Add a Pokémon</button></div>';
+    if (t.sets.length && t.sets.length < 6) h += addBarHtml(t);
+    else if (t.sets.length && hasBlanks(t)) h += `<div class="row" style="margin-top:12px"><button class="btn" data-act="fill-blanks">Fill the empty items and moves</button><span class="muted small">Uses what the meta runs on each Pokémon.</span></div>`;
     return h;
+  }
+  const hasBlanks = (t) => t.sets.some(s => !s.item || (s.moves || []).filter(Boolean).length < 4);
+  // add one Pokémon by name, or let Fill choose the rest
+  function addBarHtml(t) {
+    const n = t.sets.length, left = 6 - n, empty = !n;
+    return `<div class="card${empty ? '' : ' flat'}" style="margin-top:12px"><h3>${empty ? 'Build your team' : `Pokémon ${n + 1} of 6`}</h3>
+ <p class="muted small">${empty ? 'A team has six Pokémon. Pick them one at a time, or tap Fill and the lab builds a team that covers its own weaknesses, with an item and four moves on each. Every part can be changed afterwards.' : `Pick the next one, or let Fill choose ${left === 1 ? 'the last one' : 'the other ' + left}. Fill looks for Pokémon that cover your team's weak types and add speed control or Fake Out if you have none.`}</p>
+ <div class="row" style="align-items:flex-end">${UI.comboField('species-new', empty ? 'Pick a Pokémon' : 'Add Pokémon ' + (n + 1), 'species', n, null, '')}<button class="btn primary" data-act="fill-team">${empty ? 'Fill the whole team' : `Fill ${left === 1 ? 'the last slot' : 'the other ' + left + ' slots'}`}</button></div></div>`;
   }
   function setCard(t, s, i) {
     const sp = Core.specInfo(s.species); const f = sp ? Core.battleForm(s, false) : { types: [] }; const mg = sp ? Core.megaOf(s) : null;
@@ -57,7 +67,7 @@
     const spIn = Core.STATS.map(k => `<label class="f"><span>${Core.STAT_LABEL[k]}</span><input type="number" min="0" max="32" inputmode="numeric" value="${(s.evs && s.evs[k]) || 0}" data-chg="sp" data-i="${i}" data-k="${k}" id="sp-${i}-${k}"></label>`).join('');
     const spr = globalThis.Sprites ? Sprites.mon(s.species, { size: 36, types: f.types && f.types.length ? f.types : undefined }) : '';
     const I = UI.Info;
-    return `<div class="card setcard" id="set-${i}"><div class="row spread sethead"><div class="row tight sethead-id">${spr}<b style="font-family:var(--display);font-size:17px">${esc(s.species)}</b>${UI.typeChips(f.types)}${mg ? `<span class="pill accent">Mega ${esc(mg.forme)} · ${esc(mg.types.join('/'))} · ${esc(mg.abilities[0])}</span>` : ''}${t.star === i ? '<span class="pill gold">★ star</span>' : ''}</div><button class="btn small danger" data-act="rm-mon" data-i="${i}" ${t.sets.length <= 4 ? 'disabled' : ''}>Remove</button></div>
+    return `<div class="card setcard" id="set-${i}"><div class="row spread sethead"><div class="row tight sethead-id">${spr}<b style="font-family:var(--display);font-size:17px">${esc(s.species)}</b>${UI.typeChips(f.types)}${mg ? `<span class="pill accent">Mega ${esc(mg.forme)} · ${esc(mg.types.join('/'))} · ${esc(mg.abilities[0])}</span>` : ''}${t.star === i ? '<span class="pill gold">★ star</span>' : ''}</div><button class="btn small danger" data-act="rm-mon" data-i="${i}">Remove</button></div>
 <div class="setgrid">
  <div class="info-slot">${UI.comboField('species-' + i, 'Pokémon', 'species', i, null, s.species)}${I ? I.formNote(s) : ''}</div>
  <div class="info-slot">${UI.comboField('item-' + i, 'Item', 'item', i, null, s.item)}${I ? I.itemInline(s) : ''}</div>
@@ -78,7 +88,7 @@
       const hit = Core.LEGAL.species.find(s => s.n.toLowerCase() === name.toLowerCase());
       if (!hit) { UI.toast(`"${name}" is not legal in Reg M-D.`); UI.rerender(true); return; }
       if (t.sets.some((s, q) => q !== i && s.species === hit.n)) { UI.toast('Species Clause: you already have ' + hit.n); UI.rerender(true); return; }
-      t.sets[i] = UI.defaultSet(hit.n); const used = new Set(t.sets.filter((_, q) => q !== i).map(s => s.item)); if (used.has(t.sets[i].item)) t.sets[i].item = '';
+      t.sets[i] = UI.defaultSet(hit.n, t.sets.filter((_, q) => q !== i)); const used = new Set(t.sets.filter((_, q) => q !== i).map(s => s.item)); if (used.has(t.sets[i].item)) t.sets[i].item = '';
       save(t);
     },
     field: (el) => { const t = Core.clone(curTeam()); const i = +el.dataset.i; t.sets[i][el.dataset.f] = el.value.trim(); save(t); },
@@ -150,8 +160,17 @@
     tab: (el) => { UI.go('team', A.route.id, el.dataset.tab); },
     'run-eval': () => { const t = curTeam(); UI.startEvaluate(t.id, A.budget || 'standard'); },
     'open-evolve': (el) => UI.go('evolve', el.dataset.id),
-    'add-mon': () => { const t = Core.clone(curTeam()); const have = new Set(t.sets.map(s => s.species)); const cand = Object.values(A.meta.library).find(s => !have.has(s.species) && Core.specInfo(s.species)); if (cand) { const used = new Set(t.sets.map(s => s.item)); const s = Core.clone(cand); if (used.has(s.item)) s.item = ''; t.sets.push(s); save(t); } },
-    'rm-mon': (el) => { const t = Core.clone(curTeam()); const i = +el.dataset.i; if (t.sets.length <= 4) return; t.sets.splice(i, 1); if (t.star === i) t.star = -1; else if (t.star > i) t.star--; save(t); },
+    'fill-team': () => {
+      const t = Core.clone(curTeam()); if (t.sets.length >= 6) return;
+      const r = Fill.complete(t.sets, A.meta, 6); if (!r.added.length) { UI.toast('Could not find a Pokémon that fits.'); return; }
+      t.sets = r.sets; save(t);
+      UI.toast('Added ' + r.added.join(', ') + (r.filled.length ? ', and filled the empty items and moves' : '') + '.', 6000);
+    },
+    'fill-blanks': () => {
+      const t = Core.clone(curTeam()); const r = Core.fillBlanks(t.sets, A.meta); if (!r.changes.length) { UI.toast('Nothing to fill in.'); return; }
+      t.sets = r.sets; save(t); UI.toast('Filled in: ' + r.changes.join('; ') + '.', 7000);
+    },
+    'rm-mon': (el) => { const t = Core.clone(curTeam()); const i = +el.dataset.i; if (!t.sets.length) return; t.sets.splice(i, 1); if (t.star === i) t.star = -1; else if (t.star > i) t.star--; save(t); },
     'export-team': () => { const t = curTeam(); UI.dialog(`<h3>Export ${esc(t.name)}</h3><p class="muted small">Showdown format. Paste it into Pokémon Showdown or share it.</p><textarea readonly id="exp-text">${esc(Core.exportTeam(t.sets))}</textarea><div class="row" style="margin-top:10px"><button class="btn primary" data-act="copy-export">Copy</button><button class="btn" data-act="dlg-close">Close</button></div>`, () => { const ta = $('exp-text'); ta.focus(); ta.select(); }); },
     'copy-export': () => UI.copy($('exp-text').value),
     'dup-team': () => { const t = Core.clone(curTeam()); const n = Store.saveTeam(Object.assign(t, { id: Store.newId(), name: t.name + ' copy', createdAt: Date.now(), result: null, evo: null, guideText: null })); UI.toast('Duplicated'); UI.go('team', n.id, 'sets'); },
