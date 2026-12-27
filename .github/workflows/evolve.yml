@@ -1,18 +1,18 @@
-name: Evolve or tournament (background run)
+name: Evolve, tournament or sweep (background run)
 
-# Manual only: open the Actions tab, pick "Evolve or tournament (background run)", press "Run workflow".
+# Manual only: open the Actions tab, pick "Evolve, tournament or sweep (background run)", press "Run workflow".
 # The team comes from evolve-input.txt in the repository root. Nothing is committed back; results are in the run
 # summary and in the downloadable artifact at the bottom of the run page.
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "evolve = search for small improvements; tournament = broader elimination search"
+        description: "evolve = search for small improvements; tournament = broader elimination search; sweep = try every legal Pokémon, item and ability in stages (hours)"
         type: choice
-        options: [evolve, tournament]
+        options: [evolve, tournament, sweep]
         default: evolve
       budget:
-        description: "Depth. evolve: quick, standard, thorough. tournament: sprint, focused, rigorous. It must match the mode."
+        description: "Depth. evolve and sweep: quick, standard, thorough. tournament: sprint, focused, rigorous. It must match the mode. A standard sweep takes about 1 to 2 hours, a thorough one about 4 to 5."
         type: choice
         options: [quick, standard, thorough, sprint, focused, rigorous]
         default: standard
@@ -35,6 +35,16 @@ on:
         type: string
         required: false
         default: ""
+      sweep_width:
+        description: "Sweep only: how many Pokémon to try per slot. all = every legal Pokémon; a number such as 60 = only the 60 best fits (faster)."
+        type: string
+        required: false
+        default: "all"
+      time_limit_min:
+        description: "Time limit in minutes. The run stops itself and saves what it has. Use 110 for evolve or tournament, up to 345 for a thorough sweep (GitHub allows 6 hours)."
+        type: string
+        required: false
+        default: "110"
 
 permissions:
   contents: read
@@ -42,7 +52,7 @@ permissions:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 360
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
@@ -64,8 +74,9 @@ jobs:
           INPUT_SHARE: ${{ inputs.share }}
           INPUT_ALLOW_SWAP: ${{ inputs.allow_swap }}
           INPUT_FIELD: ${{ inputs.field }}
-          # The script stops itself 10 minutes before the job limit so it can still write and upload what it has.
-          DEADLINE_MIN: "110"
+          INPUT_SWEEP_WIDTH: ${{ inputs.sweep_width }}
+          # The script stops itself at this limit (and never later than 345 minutes) so it can still write and upload what it has.
+          DEADLINE_MIN: ${{ inputs.time_limit_min }}
         run: node scripts/run-evolve.js --out evolve-out
 
       - name: Upload the results
