@@ -94,7 +94,10 @@
         const s = b.sides[i];
         if (!need[i]) continue;
         const req = s.activeRequest;
-        const oo = Object.assign({}, o, { noise: req && req.teamPreview ? o.previewNoise : o.noise, must: o.must && o.must[i], leadSynergy: o.leadSyn && o.leadSyn[i] });
+        // opts.bot = play-style options for both sides; opts.sideBot[i] overrides them for one side (e.g. a mistake-prone opponent)
+        const sb = Object.assign({}, o.bot, o.sideBot && o.sideBot[i]);
+        const nz = req && req.teamPreview ? (sb.previewNoise != null ? sb.previewNoise : o.previewNoise) : (sb.noise != null ? sb.noise : o.noise);
+        const oo = Object.assign({}, o, sb, { noise: nz, must: o.must && o.must[i], leadSynergy: o.leadSyn && o.leadSyn[i] });
         ch[i] = globalThis.Bot.decide(b, s, rngs[i], oo);
       }
       for (let i = 0; i < 2; i++) {
@@ -148,7 +151,7 @@
   }
 
   // One job = n games of team A vs team B. Sides alternate between games to cancel any p1/p2 asymmetry.
-  // job: { id, A, B, n, seed, mustA, mustB, track }
+  // job: { id, A, B, n, seed, mustA, mustB, track, bot (play style for both sides), botA, botB (per team) }
   function runMatch(job) {
     const res = { id: job.id, a: 0, b: 0, t: 0, turns: 0, n: job.n, leadsA: {}, picksA: {} };
     if (job.track) res.summaries = [];
@@ -157,6 +160,8 @@
       const go = {};
       if (job.track) go.track = true;
       if (job.mustA || job.mustB) go.must = flip ? [job.mustB || null, job.mustA || null] : [job.mustA || null, job.mustB || null];
+      if (job.bot) go.bot = job.bot;
+      if (job.botA || job.botB) go.sideBot = flip ? [job.botB || null, job.botA || null] : [job.botA || null, job.botB || null];
       const r = flip ? playGame(job.B, job.A, job.seed + g, go) : playGame(job.A, job.B, job.seed + g, go);
       const aw = flip ? 'B' : 'A';
       if (r.winner === 'T') res.t++; else if (r.winner === aw) res.a++; else res.b++;
