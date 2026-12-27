@@ -1,0 +1,97 @@
+name: Learn the opponent AI (self-play)
+
+# The opponent AI plays against itself to find better tuning numbers (see scripts/learn-bot.js).
+# Runs by itself once a week and can also be started by hand from the Actions tab.
+# It never changes your main branch. A better set of numbers is committed to a branch called "learning";
+# the run summary links to it, and merging that branch is what makes the website and later runs use the new numbers.
+# If last week's branch was not merged, the next run starts from it, so progress keeps building.
+on:
+  schedule:
+    - cron: "17 5 * * 0"
+  workflow_dispatch:
+    inputs:
+      budget:
+        description: "standard = full search (about 5 hours); quick = a shorter, rougher search"
+        type: choice
+        options: [standard, quick]
+        default: standard
+      time_limit_min:
+        description: "Time limit in minutes (the run stops itself and saves what it has; GitHub allows up to 345)"
+        type: string
+        required: false
+        default: "330"
+
+# contents: write lets the job push the "learning" branch. It is the only thing this workflow writes.
+permissions:
+  contents: write
+
+concurrency:
+  group: learn-opponent-ai
+  cancel-in-progress: false
+
+jobs:
+  learn:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Choose the starting numbers
+        # Start from last week's unmerged proposal if there is one, otherwise from the numbers on the main branch.
+        run: |
+          cp data/bot-params.json /tmp/start-params.json
+          if git ls-remote --exit-code --heads origin learning >/dev/null 2>&1; then
+            git fetch origin learning
+            if git show origin/learning:data/bot-params.json > /tmp/learning-params.json 2>/dev/null; then
+              cp /tmp/learning-params.json /tmp/start-params.json
+              echo "Starting from the numbers on the learning branch." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+
+      - name: Learn
+        # Inputs reach the script as environment variables, never pasted into the shell command.
+        env:
+          INPUT_BUDGET: ${{ inputs.budget || 'standard' }}
+          DEADLINE_MIN: ${{ inputs.time_limit_min || '330' }}
+          PARAMS_FILE: /tmp/start-params.json
+        run: node scripts/learn-bot.js --out learn-out
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: learn-result-${{ github.run_id }}
+          path: learn-out/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Propose the new numbers on the learning branch
+        if: hashFiles('learn-out/bot-params.json') != ''
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B learning "origin/${DEFAULT_BRANCH}"
+          cp learn-out/bot-params.json data/bot-params.json
+          git add data/bot-params.json
+          VERSION=$(node -e "console.log(JSON.parse(require('fs').readFileSync('data/bot-params.json','utf8')).version)")
+          git commit -m "Learned opponent AI numbers, version ${VERSION}"
+          git push --force origin learning
+          {
+            echo ""
+            echo "## New numbers are on the learning branch"
+            echo ""
+            echo "Review and merge them here: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${DEFAULT_BRANCH}...learning?expand=1"
+            echo ""
+            echo "Nothing on your main branch has changed. The website and later runs use the new numbers only after you merge."
+          } >> "$GITHUB_STEP_SUMMARY"
