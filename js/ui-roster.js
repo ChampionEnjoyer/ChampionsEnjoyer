@@ -102,6 +102,36 @@
     return `<div class="row tight" style="margin-top:8px"><button class="btn small" data-act="mega-run" data-slot="${i}" ${UI.runBusy() ? 'disabled' : ''}>Mega check</button>${note}</div>`;
   };
 
+  // ---------- Counter test ----------
+  const lgBudget = () => (League.BUDGETS[A.lgBudget] && !League.BUDGETS[A.lgBudget].hidden ? A.lgBudget : 'quick');
+  function leagueRowHtml(r) {
+    const bp = (x) => (x * 100).toFixed(1) + '%';
+    const losing = r.before < 0.08; // nothing to learn: the team already loses almost every game against it
+    const pill = losing ? '<span class="pill">Already losing</span>' : r.verdict === 'counter' ? '<span class="pill gold">Counter found</span>' : r.verdict === 'small' ? '<span class="pill">Small edge</span>' : '<span class="pill good">No counter found</span>';
+    const ch = losing ? 'Your team already loses almost every game against this one, so there is little left for it to adapt.' : r.changes.length ? r.changes.map(c => esc(c.desc)).join('; ') : 'It found nothing that beat your team, so it stayed as it was.';
+    return `<div class="card flat" style="margin-top:8px"><div class="row spread"><b>${esc(r.label)}</b>${pill}</div>
+ <p class="small" style="margin:6px 0">Your win rate against it: <b class="mono">${bp(r.before)}</b> before, <b class="mono">${bp(r.after)}</b> after adapting (${League.pts(-r.drop)} points, ${r.n.toLocaleString()} games each).</p>
+ <div class="small muted">${losing ? '' : 'What it changed: '}${ch}</div></div>`;
+  }
+  function leagueCardHtml(t) {
+    if (!globalThis.League) return '';
+    const b = lgBudget(), F = (A.meta && A.meta.teams ? A.meta.teams.length : 25), busy = UI.runBusy();
+    const lg = t.league && t.league.sig === UI.teamSig(t.sets) ? t.league : null;
+    const g = League.estimateGames(b, F), r = PoolKit.etaRange(g, UI.gpsKnown(), true);
+    let h = `<div class="card"><h3>Counter test</h3><p class="muted small">Real opponents scout you. This lets the most used teams change items, moves and spreads, and sometimes a Pokémon, to beat your team in particular, then measures how much your win rate falls against them on new games. A big drop means your team works partly because nobody has prepared for it. It is a stress test, not a forecast: each team gets a short search, and the opponents are the same game AI that plays your side.</p>
+ <div class="row tight" style="margin:8px 0" role="group" aria-label="Depth">${Object.keys(League.BUDGETS).filter(k => !League.BUDGETS[k].hidden).map(k => `<button class="chip-btn" aria-pressed="${k === b}" data-act="league-depth" data-b="${k}">${esc(League.BUDGETS[k].label)}</button>`).join('')}</div>
+ <div class="small muted">${esc(League.BUDGETS[b].note)}.</div>
+ <div class="row tight" style="margin-top:10px"><button class="btn primary small" data-act="league-run" ${busy ? 'disabled' : ''}>Run the counter test</button><span class="small muted">about ${(Math.round(g / 100) * 100).toLocaleString()} games${r ? ', ' + PoolKit.fmtRange(r) : ''}</span></div>`;
+    if (t.league && !lg) h += '<div class="small muted" style="margin-top:8px">The team was edited after the last counter test, so that result is hidden. Run it again to see a current one.</div>';
+    if (lg) {
+      const s = lg.summary; const pill = s.verdict === 'exposed' ? '<span class="pill gold">Can be countered</span>' : s.verdict === 'robust' ? '<span class="pill good">Holds up</span>' : '<span class="pill">Unclear</span>';
+      h += `<div class="small muted" style="margin:10px 0 0">Ran ${esc(mcWhen(lg.at))} at ${esc(League.BUDGETS[lg.budget] ? League.BUDGETS[lg.budget].label : lg.budget)} depth, ${lg.games.toLocaleString()} games.</div>
+ <div class="card flat" style="margin-top:8px"><div class="row spread"><b>Overall</b>${pill}</div><p class="small" style="margin:6px 0">${esc(s.headline)}</p><div class="small muted">Weighted by how much each team is played: your win rate ${(s.before * 100).toFixed(1)}% against the teams as they are, ${(s.after * 100).toFixed(1)}% after they adapt.</div></div>`;
+      h += lg.rows.map(leagueRowHtml).join('');
+    }
+    return h + '</div>';
+  }
+
   function rosterHtml(t) {
     const r = t.result; const fresh = r && UI.teamSig(t.sets) === r.sig;
     const rates = bringRates(t);
@@ -110,6 +140,7 @@
     let h = '<div class="stack">';
     h += '<div class="muted small">Each card is a dossier for one Pokémon: its set, its final stats at level 50, where its Speed sits against the most used Pokémon, and why its moves are there. Edit sets on the Sets tab.</div>';
     h += megaCardHtml(t);
+    h += leagueCardHtml(t);
     t.sets.forEach((s, i) => {
       const sp = Core.specInfo(s.species); const stats = finalStats(s); if (!sp || !stats) return;
       const form = Core.battleForm(s, false); const mg = Core.megaOf(s); const nat = natureOf(s.nature);
@@ -241,6 +272,8 @@
 
   Object.assign(UI.actions, {
     'offmeta-run': () => runOffMeta(),
+    'league-depth': (el) => { if (League.BUDGETS[el.dataset.b]) { A.lgBudget = el.dataset.b; render2(); } },
+    'league-run': () => { const t = Store.get(A.route.id); if (!t || UI.runBusy()) return; UI.startLeague(t.id, lgBudget()); },
     'mega-depth': (el) => { if (MegaCheck.BUDGETS[el.dataset.b]) { A.mcBudget = el.dataset.b; render2(); } },
     'mega-run': (el) => {
       const t = Store.get(A.route.id); if (!t || UI.runBusy()) return;
