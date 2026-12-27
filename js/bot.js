@@ -6,7 +6,31 @@
 // the best joint action. Assumes open team sheets (knows opposing sets) - symmetric for both sides.
 const { Battle } = globalThis.PSEngine;
 
-const KOW = 0.55;           // extra weight for a KO beyond the HP lost
+// Tunable numbers. The defaults below are the hand-set values the bot always used, so with no overrides it plays exactly as before.
+// scripts/learn-bot.js searches these by self-play and writes data/bot-params.json; the page and the runner pass that file in as opts.params.
+//   ko            extra weight for a KO beyond the HP lost            switchCost / protectCost / recoilCost   small prices of switching, Protect, recoil moves
+//   tailwindMul / trickRoomMul / fakeOutMul / redirectMul / statusMul / setupMul   multipliers on how much the bot values those plans
+//   screenValue   Reflect / Light Screen                               benchDef / benchHp   how a replacement is chosen
+//   foeBeta       how sharply the bot expects the foe to pick its best move       protectFloor   least chance it gives a foe Protect
+//   matchDef ... noMega   team preview: how the four to bring, and the two leads, are scored
+const PARAM_DEFAULTS = {
+  ko: 0.55, switchCost: 0.1, protectCost: 0.03, recoilCost: 0.04,
+  tailwindMul: 1, trickRoomMul: 1, fakeOutMul: 1, redirectMul: 1, statusMul: 1, setupMul: 1, screenValue: 0.28,
+  benchDef: 0.9, benchHp: 0.3, foeBeta: 3.0, protectFloor: 0.12,
+  matchDef: 0.8, fastUp: 0.12, fastDown: -0.05, threatW: 0.4, secondW: 0.35, roleW: 0.6, leadRoleW: 0.55, leadPair: 0.25, noMega: 0.2,
+};
+// the range the learner may move each number in (it never leaves these)
+const PARAM_RANGE = {
+  ko: [0.2, 1.2], switchCost: [0, 0.4], protectCost: [0, 0.15], recoilCost: [0, 0.2],
+  tailwindMul: [0.4, 2.5], trickRoomMul: [0.4, 2.5], fakeOutMul: [0.4, 2.5], redirectMul: [0.4, 2.5], statusMul: [0.3, 2.5], setupMul: [0.3, 3], screenValue: [0, 0.8],
+  benchDef: [0.3, 1.6], benchHp: [0, 0.8], foeBeta: [1, 8], protectFloor: [0, 0.35],
+  matchDef: [0.3, 1.5], fastUp: [0, 0.4], fastDown: [-0.3, 0.1], threatW: [0, 1.2], secondW: [0, 0.8], roleW: [0, 1.5], leadRoleW: [0, 1.5], leadPair: [0, 0.6], noMega: [0, 0.6],
+};
+function resolveParams(raw) {
+  const P = Object.assign({}, PARAM_DEFAULTS);
+  if (raw && typeof raw === 'object') for (const k in PARAM_DEFAULTS) { const v = raw[k]; if (typeof v === 'number' && isFinite(v)) { const r = PARAM_RANGE[k]; P[k] = Math.max(r[0], Math.min(r[1], v)); } }
+  return P;
+}
 const PROTECT_IDS = new Set(['protect', 'detect', 'spikyshield', 'kingsshield', 'banefulbunker', 'obstruct', 'silktrap', 'burningbulwark']);
 const REDIRECT_IDS = new Set(['followme', 'ragepowder']);
 const ABSORB = { flashfire: 'Fire', wellbakedbody: 'Fire', waterabsorb: 'Water', stormdrain: 'Water', dryskin: 'Water',
@@ -25,6 +49,7 @@ function alive(mon) { return mon && !mon.fainted && mon.hp > 0; }
 class Ctx {
   constructor(battle, preview = false, opts = null) {
     this.opts = opts || {};
+    this.P = resolveParams(this.opts.params);
     this.real = battle;
     this.sc = Battle.fromJSON(battle.toJSON());
     this.sc.send = () => {};
@@ -223,19 +248,19 @@ function supportBonus(ctx, act, sideIdx) {
     if (sd.sideConditions['tailwind']) return 0;
     const gain = fasterFrac(ctx, sideIdx, 2) - fasterFrac(ctx, sideIdx, 1);
     // it lasts four turns, so one turn of attacking is a poor trade for it when the speed doubling matters
-    return SUP ? 0.1 + 0.6 * gain + SUP * (0.2 + 0.8 * gain) : 0.1 + 0.6 * gain;
+    return (SUP ? 0.1 + 0.6 * gain + SUP * (0.2 + 0.8 * gain) : 0.1 + 0.6 * gain) * ctx.P.tailwindMul;
   }
   if (id === 'trickroom') {
     const f = fasterFrac(ctx, sideIdx, 1);
     const tr = ctx.real.field.pseudoWeather['trickroom'];
-    const k = 0.7 * (1 + SUP);
+    const k = 0.7 * (1 + SUP) * ctx.P.trickRoomMul;
     return tr ? k * (2 * f - 1) : k * (1 - 2 * f) - 0.05;
   }
   if (id === 'auroraveil') {
     if (sd.sideConditions['auroraveil']) return 0;
     return ctx.sc.field.isWeather(['snow', 'hail', 'snowscape']) ? 0.5 : 0;
   }
-  if (id === 'reflect' || id === 'lightscreen') return sd.sideConditions[id] ? 0 : 0.28;
+  if (id === 'reflect' || id === 'lightscreen') return sd.sideConditions[id] ? 0 : ctx.P.screenValue;
   if (id === 'haze') { let s = 0; for (const f of fa) for (const k in f.boosts) s += Math.max(0, f.boosts[k]); for (const m of sd.active) if (alive(m)) for (const k in m.boosts) s -= Math.min(0, m.boosts[k]); return s >= 2 ? 0.4 : 0; }
   if (id === 'encore') {
     const t = fd.active[act.tloc - 1]; if (!t || !t.lastMove) return 0.05;
@@ -254,7 +279,7 @@ function supportBonus(ctx, act, sideIdx) {
     if (mvd.status === 'brn' && t.hasType('Fire')) return 0;
     const acc = mvd.accuracy === true ? 1 : mvd.accuracy / 100;
     const v = mvd.status === 'slp' ? 0.7 : mvd.status === 'par' ? 0.35 : mvd.status === 'brn' ? 0.35 : 0.2;
-    return v * acc;
+    return v * acc * ctx.P.statusMul;
   }
   if (mvd.target === 'self' && mvd.boosts) {
     let off = 0, oth = 0;
@@ -268,7 +293,7 @@ function supportBonus(ctx, act, sideIdx) {
     let pot = 0.3; let cnt = 0;
     for (const f of fa) { let best = 0; for (const ms of mon.moveSlots) { const d = ctx.dmg(mon, ms.id, f, false); if (d) best = Math.max(best, d.per * d.hits * d.acc / f.maxhp); } pot += best; cnt++; }
     pot = clamp(cnt ? 0.3 + (pot - 0.3) / cnt : 0.3, 0.3, 1.2);
-    return 0.2 * off * pot + 0.05 * oth;
+    return (0.2 * off * pot + 0.05 * oth) * ctx.P.setupMul;
   }
   if (mvd.id === 'partingshot') return 0.28;
   return 0;
@@ -281,7 +306,7 @@ function simTurn(ctx, U0, acts, mySide) {
   // switches
   for (const a of acts) if (a.type === 'switch') {
     const u = a.sideIdx * 2 + a.slot;
-    U[u] = newUnit(ctx, a.mon); bonus[a.sideIdx] -= 0.1;
+    U[u] = newUnit(ctx, a.mon); bonus[a.sideIdx] -= ctx.P.switchCost;
   }
   const evs = [];
   for (const a of acts) if (a.type === 'move') {
@@ -297,14 +322,14 @@ function simTurn(ctx, U0, acts, mySide) {
     const w = un.alive * (1 - un.flinch);
     if (w < 0.002) continue;
     const kind = a.kind;
-    if (kind === 'protect') { un.prot = Math.max(un.prot, w); bonus[si] -= 0.03 * w; continue; }
+    if (kind === 'protect') { un.prot = Math.max(un.prot, w); bonus[si] -= ctx.P.protectCost * w; continue; }
     if (kind === 'wide') { side[si].wide = Math.max(side[si].wide, w); continue; }
     if (kind === 'quick') { side[si].quick = Math.max(side[si].quick, w); continue; }
     if (kind === 'redirect') {
       side[si].red = { u: e.u, p: w };
       // the partner gets a free turn: worth something even before counting the damage that is soaked up
       const SUPr = supportLevel(ctx); const pa = U[si * 2 + 1 - (e.u & 1)];
-      if (SUPr && pa && pa.alive > 0.5) bonus[si] += SUPr * 0.2 * w;
+      if (SUPr && pa && pa.alive > 0.5) bonus[si] += SUPr * 0.2 * ctx.P.redirectMul * w;
       continue;
     }
     if (kind === 'allyboost') {
@@ -357,7 +382,7 @@ function simTurn(ctx, U0, acts, mySide) {
       }
       const d = ctx.dmg(un.mon, a.id, tu.mon, a.spread);
       if (!d || !d.per) continue;
-      if ((a.id === 'fakeout' || a.id === 'firstimpression') && !tu.acted && supportLevel(ctx)) bonus[si] += supportLevel(ctx) * 0.22 * w * wt * (1 - pb) * d.acc; // tempo: the target loses its turn and the partner acts freely
+      if ((a.id === 'fakeout' || a.id === 'firstimpression') && !tu.acted && supportLevel(ctx)) bonus[si] += supportLevel(ctx) * 0.22 * ctx.P.fakeOutMul * w * wt * (1 - pb) * d.acc; // tempo: the target loses its turn and the partner acts freely
       const eff = w * wt * (1 - pb) * d.acc;
       if (eff <= 0) continue;
       let hh = (un.hh > 0) ? 1 + 0.5 * un.hh : 1;
@@ -392,13 +417,13 @@ function simTurn(ctx, U0, acts, mySide) {
       if (tu.abil === 'justified' && mvd.type === 'Dark') bonus[ts] += 0.08 * eff;
     }
     if (a.mvd.boosts && a.mvd.target === 'self') { /* e.g. Close Combat self-drop approx */ }
-    if (a.id === 'closecombat' || a.id === 'superpower' || a.id === 'dracometeor' || a.id === 'overheat' || a.id === 'leafstorm' || a.id === 'makeitrain') bonus[si] -= 0.04 * w;
+    if (a.id === 'closecombat' || a.id === 'superpower' || a.id === 'dracometeor' || a.id === 'overheat' || a.id === 'leafstorm' || a.id === 'makeitrain') bonus[si] -= ctx.P.recoilCost * w;
     if (a.id === 'rockslide' ) { /* flinch handled */ }
   }
   let score = 0;
   for (let u = 0; u < 4; u++) {
     const x = U[u]; if (!x) continue;
-    const loss = x.dealt + KOW * (1 - x.alive);
+    const loss = x.dealt + ctx.P.ko * (1 - x.alive);
     if ((u >> 1) === mySide) score -= x.val * loss; else score += x.val * loss;
   }
   score += bonus[mySide] - bonus[1 - mySide];
@@ -416,14 +441,14 @@ function benchScore(ctx, mySideIdx, bm) {
     let off = 0, def = 0;
     for (const ms of bm.moveSlots) { const d = ctx.dmg(bm, ms.id, f, false); if (d) off = Math.max(off, d.per * d.hits * d.acc / f.maxhp); }
     for (const ms of f.moveSlots) { const d = ctx.dmg(f, ms.id, bm, false); if (d) def = Math.max(def, d.per * d.hits * d.acc / bm.maxhp); }
-    s += Math.min(off, 1.2) - 0.9 * Math.min(def, 1.2);
+    s += Math.min(off, 1.2) - ctx.P.benchDef * Math.min(def, 1.2);
   }
-  return s + 0.3 * bm.hp / bm.maxhp;
+  return s + ctx.P.benchHp * bm.hp / bm.maxhp;
 }
 
-function chooseForceSwitch(battle, side, req) {
+function chooseForceSwitch(battle, side, req, opts) {
   const mySideIdx = side.n;
-  const ctx = new Ctx(battle);
+  const ctx = new Ctx(battle, false, opts);
   const bench = benchMons(side);
   const picks = [];
   const used = new Set();
@@ -485,10 +510,10 @@ function chooseActive(battle, side, req, rng, opts) {
     const prot = mv.find(a => a.kind === 'protect');
     if (prot && !top.includes(prot)) top.push(prot);
     // probabilities: softmax on q with protect floor
-    const beta = 3.0; let mx = Math.max(...top.map(a => a.q));
+    const beta = ctx.P.foeBeta; let mx = Math.max(...top.map(a => a.q));
     let z = 0; for (const a of top) { a.p = Math.exp(beta * (a.q - mx)); z += a.p; }
     for (const a of top) a.p /= z;
-    if (prot) { prot.p = Math.max(prot.p, 0.12); let z2 = 0; for (const a of top) z2 += a.p; for (const a of top) a.p /= z2; }
+    if (prot) { prot.p = Math.max(prot.p, ctx.P.protectFloor); let z2 = 0; for (const a of top) z2 += a.p; for (const a of top) a.p /= z2; }
     foeOpts[s] = top;
   }
   const foeCombos = [];
@@ -545,7 +570,8 @@ function roleFlags(mon) {
 
 function choosePreview(battle, side, req, rng, opts) {
   const si = side.n;
-  const ctx = new Ctx(battle, true);
+  const ctx = new Ctx(battle, true, opts);
+  const P = ctx.P;
   const mine = side.pokemon, foe = side.foe.pokemon;
   const n = mine.length, m = foe.length;
   // apply mega-form stats in the scratch for mons holding Mega Stones
@@ -562,10 +588,10 @@ function choosePreview(battle, side, req, rng, opts) {
   const spd = (p) => { try { return ctx.mon(p).getStat('spe'); } catch (e) { return 0; } };
   const mat = [];
   for (let i = 0; i < n; i++) { mat.push([]); for (let j = 0; j < m; j++) {
-    const fast = spd(mine[i]) > spd(foe[j]) ? 0.12 : -0.05;
-    mat[i].push(off[i][j] - 0.8 * def[j][i] + fast); } }
+    const fast = spd(mine[i]) > spd(foe[j]) ? P.fastUp : P.fastDown;
+    mat[i].push(off[i][j] - P.matchDef * def[j][i] + fast); } }
   // foe threat weights
-  const w = []; for (let j = 0; j < m; j++) { let t = 0; for (let i = 0; i < n; i++) t += def[j][i]; w.push(1 + 0.4 * t / n); }
+  const w = []; for (let j = 0; j < m; j++) { let t = 0; for (let i = 0; i < n; i++) t += def[j][i]; w.push(1 + P.threatW * t / n); }
   const roles = mine.map(roleFlags);
   const megaIdx = new Set(); for (let i = 0; i < n; i++) { try { const it = ctx.sc.dex.items.get(mine[i].item); if (it.megaStone) megaIdx.add(i); } catch (e) { /* ignore */ } }
   const roleBonus = (i) => { const r = roles[i]; return 0.30 * r.speedCtl + 0.22 * r.fakeOut + 0.2 * r.redirect + 0.08 * r.help + 0.1 * r.intimidate + 0.12 * r.screens; };
@@ -577,22 +603,22 @@ function choosePreview(battle, side, req, rng, opts) {
   for (const cb of combos) {
     if (mustIdx.length && !mustIdx.every(i => cb.includes(i))) continue;
     let s = 0;
-    for (let j = 0; j < m; j++) { let best = -9, second = -9; for (const i of cb) { const v = mat[i][j]; if (v > best) { second = best; best = v; } else if (v > second) second = v; } s += w[j] * (best + 0.35 * second); }
-    for (const i of cb) s += 0.6 * roleBonus(i);
-    const megas = cb.filter(i => megaIdx.has(i)).length; if (megas >= 2) s -= 0.5 * (megas - 1); if (megas === 0) s -= 0.2;
+    for (let j = 0; j < m; j++) { let best = -9, second = -9; for (const i of cb) { const v = mat[i][j]; if (v > best) { second = best; best = v; } else if (v > second) second = v; } s += w[j] * (best + P.secondW * second); }
+    for (const i of cb) s += P.roleW * roleBonus(i);
+    const megas = cb.filter(i => megaIdx.has(i)).length; if (megas >= 2) s -= 0.5 * (megas - 1); if (megas === 0) s -= P.noMega;
     // keep at most one of each speed-control duplicates
     if (opts && opts.noise) s += (rng() - 0.5) * opts.noise;
     if (s > bs) { bs = s; bestCombo = cb; }
   }
   // choose leads
-  const lead = (i) => { let t = 0; for (let j = 0; j < m; j++) t += mat[i][j]; return t / m + 0.55 * roleBonus(i); };
+  const lead = (i) => { let t = 0; for (let j = 0; j < m; j++) t += mat[i][j]; return t / m + P.leadRoleW * roleBonus(i); };
   let bestPair = null, bps = -1e9;
   for (let a = 0; a < 4; a++) for (let b = a + 1; b < 4; b++) {
     const i = bestCombo[a], j = bestCombo[b];
     let s = lead(i) + lead(j);
     const ri = roles[i], rj = roles[j];
-    if ((ri.fakeOut || ri.redirect || ri.speedCtl) && !(rj.fakeOut || rj.redirect || rj.speedCtl)) s += 0.25;
-    if ((rj.fakeOut || rj.redirect || rj.speedCtl) && !(ri.fakeOut || ri.redirect || ri.speedCtl)) s += 0.25;
+    if ((ri.fakeOut || ri.redirect || ri.speedCtl) && !(rj.fakeOut || rj.redirect || rj.speedCtl)) s += P.leadPair;
+    if ((rj.fakeOut || rj.redirect || rj.speedCtl) && !(ri.fakeOut || ri.redirect || ri.speedCtl)) s += P.leadPair;
     if (ri.speedCtl && rj.speedCtl) s -= 0.2;
     if (ri.redirect && rj.help || rj.redirect && ri.help) s += 0.1;
     if (opts && opts.leadSynergy && mine[i].species.id === 'virizion' && mine[j].species.id === 'maushold' || opts && opts.leadSynergy && mine[j].species.id === 'virizion' && mine[i].species.id === 'maushold') s += opts.leadSynergy;
@@ -608,7 +634,7 @@ function decide(battle, side, rng, opts) {
   if (!req || req.wait) return '';
   try {
     if (req.teamPreview) return choosePreview(battle, side, req, rng, opts);
-    if (req.forceSwitch) return chooseForceSwitch(battle, side, req);
+    if (req.forceSwitch) return chooseForceSwitch(battle, side, req, opts);
     if (req.active) return chooseActive(battle, side, req, rng, opts);
   } catch (e) {
     if (opts && opts.throwErrors) throw e;
@@ -617,6 +643,6 @@ function decide(battle, side, rng, opts) {
   return 'default';
 }
 
-globalThis.Bot = { decide, Ctx };
+globalThis.Bot = { decide, Ctx, PARAM_DEFAULTS, PARAM_RANGE, resolveParams };
 
 })();
