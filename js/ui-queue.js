@@ -38,7 +38,7 @@
         Store.saveTeam(Object.assign({}, team, { result: out, guideText: team.guideText && team.guideSig === j.sig ? team.guideText : null }));
       } else {
         const cfg = j.cfg || {};
-        Store.saveTeam(Object.assign({}, team, { evo: { at: Date.now(), cfg: { mode: cfg.mode || 'evolve', budget: cfg.budget, starIndex: cfg.starIndex, share: cfg.share, allowSwap: cfg.allowSwap }, evolved: out.evolved, changed: out.changed, accepted: out.accepted, tried: out.tried, mode: out.mode || 'evolve', history: out.history || null, offMeta: out.offMeta || null, h2h: out.h2hVsOriginal || null, board: out.board || null, gens: out.gens, games: out.games, seconds: out.seconds, validation: out.validation, baseSig: j.sig, server: true } }));
+        Store.saveTeam(Object.assign({}, team, { evo: { at: Date.now(), cfg: { mode: cfg.mode || 'evolve', budget: cfg.budget, starIndex: cfg.starIndex, share: cfg.share, allowSwap: cfg.allowSwap, allowSwapAny: cfg.allowSwapAny }, evolved: out.evolved, changed: out.changed, accepted: out.accepted, tried: out.tried, mode: out.mode || 'evolve', history: out.history || null, offMeta: out.offMeta || null, h2h: out.h2hVsOriginal || null, board: out.board || null, gens: out.gens, games: out.games, seconds: out.seconds, validation: out.validation, baseSig: j.sig, server: true } }));
         if (j.cfg && j.cfg.autoApply && out.changed) UI.applyEvolved(team.id, true);
       }
       Store.savePrefs({ serverJob: Object.assign({}, j, { imported: true, importedAt: Date.now() }) });
