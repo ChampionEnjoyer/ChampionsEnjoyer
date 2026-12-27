@@ -1,0 +1,199 @@
+name: Build the set library (best set for every Pokémon)
+
+# Once a week (and on demand) this finds the best moves, item, ability and spread for every legal Pokémon by playing games, and saves
+# the result as data/set-library.json on a separate "knowledge" branch. Nothing in the app changes until you merge that branch.
+# The Pokémon are split into slices that run side by side; a final job puts the slices together. A slice that fails or runs out of
+# time leaves its Pokémon as they were, and they are tested first next time. Free for public repositories.
+
+on:
+  schedule:
+    - cron: "43 6 * * 3"          # Wednesdays, 06:43 UTC (not on the hour, when GitHub is busiest)
+  workflow_dispatch:
+    inputs:
+      depth:
+        description: "Depth: quick (up to two rounds per Pokémon), standard (full-size looks, up to three rounds, about twice the games), smoke (a short pipeline check on two Pokémon)"
+        type: choice
+        options: [quick, standard, smoke]
+        default: quick
+      slices:
+        description: "How many jobs run side by side (1 to 20; 10 leaves room for other work)"
+        default: "10"
+      time_limit_min:
+        description: "Minutes each job may spend testing (20 to 215); it stops early rather than start a Pokémon it cannot finish"
+        default: "170"
+      field:
+        description: "Opponent teams per Pokémon test (2 to 25)"
+        default: "10"
+      only:
+        description: "Optional: test only these Pokémon, comma separated, for example Absol, Kingambit"
+        default: ""
+      publish:
+        description: "Save the result to the knowledge branch"
+        type: boolean
+        default: true
+      free_protect:
+        description: "Allow the search to drop Protect and Detect from a set (off by default: players nearly always carry one, and the simulated AI's use of it is the least human part of its play)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-set-library
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      slices: ${{ steps.p.outputs.slices }}
+      of: ${{ steps.p.outputs.of }}
+      budget: ${{ steps.p.outputs.budget }}
+      smoke: ${{ steps.p.outputs.smoke }}
+      deadline: ${{ steps.p.outputs.deadline }}
+      field: ${{ steps.p.outputs.field }}
+      only: ${{ steps.p.outputs.only }}
+      maxspecies: ${{ steps.p.outputs.maxspecies }}
+      branch: ${{ steps.p.outputs.branch }}
+      publish: ${{ steps.p.outputs.publish }}
+      freeprotect: ${{ steps.p.outputs.freeprotect }}
+    steps:
+      - id: p
+        name: Check the settings
+        env:
+          DEPTH: ${{ inputs.depth }}
+          SLICES_IN: ${{ inputs.slices }}
+          LIMIT_IN: ${{ inputs.time_limit_min }}
+          FIELD_IN: ${{ inputs.field }}
+          ONLY_IN: ${{ inputs.only }}
+          PUBLISH_IN: ${{ inputs.publish }}
+          PROTECT_IN: ${{ inputs.free_protect }}
+        run: |
+          depth="${DEPTH:-quick}"; slices="${SLICES_IN:-10}"; limit="${LIMIT_IN:-170}"; field="${FIELD_IN:-10}"; only="${ONLY_IN:-}"; publish="${PUBLISH_IN:-true}"; freeprotect="${PROTECT_IN:-false}"
+          for v in "$slices" "$limit" "$field"; do case "$v" in ''|*[!0-9]*) echo "::error::slices, time limit and field must be whole numbers, got '$v'"; exit 1;; esac; done
+          [ "$slices" -ge 1 ] && [ "$slices" -le 20 ] || { echo "::error::slices must be from 1 to 20"; exit 1; }
+          [ "$limit" -ge 20 ] && [ "$limit" -le 215 ] || { echo "::error::time limit must be from 20 to 215 minutes"; exit 1; }
+          [ "$field" -ge 2 ] && [ "$field" -le 25 ] || { echo "::error::field must be from 2 to 25"; exit 1; }
+          [ "${#only}" -le 300 ] || { echo "::error::the Pokémon list is too long"; exit 1; }
+          only=$(printf '%s' "$only" | tr -d '\r\n')
+          smoke=0; budget="$depth"; branch=knowledge; maxspecies=0
+          if [ "$depth" = smoke ]; then smoke=1; budget=tiny; slices=2; limit=15; field=4; branch=knowledge-smoke; maxspecies=1; [ -n "$only" ] || only="Absol, Incineroar"; fi
+          list=$(seq -s, 0 $((slices-1)))
+          {
+            echo "slices=[$list]"; echo "of=$slices"; echo "budget=$budget"; echo "smoke=$smoke"; echo "deadline=$limit"; echo "field=$field"
+            echo "maxspecies=$maxspecies"; echo "branch=$branch"; echo "publish=$publish"; echo "freeprotect=$freeprotect"
+            echo "only=$only"
+          } >> "$GITHUB_OUTPUT"
+          echo "Depth $depth, $slices jobs, $limit minutes each, $field opponent teams, result goes to the $branch branch (publish: $publish)." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: ${{ fromJSON(needs.plan.outputs.slices) }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Choose the starting library
+        run: |
+          cp data/set-library.json /tmp/start-sets.json 2>/dev/null || echo '{"entries":{}}' > /tmp/start-sets.json
+          if git ls-remote --exit-code --heads origin knowledge >/dev/null 2>&1; then
+            git fetch --quiet origin knowledge
+            if git show origin/knowledge:data/set-library.json > /tmp/kb-sets.json 2>/dev/null; then cp /tmp/kb-sets.json /tmp/start-sets.json; echo "Starting from the knowledge branch."; fi
+          fi
+      - name: Test the Pokémon in this slice
+        env:
+          SLICE: ${{ matrix.slice }}
+          SLICES: ${{ needs.plan.outputs.of }}
+          INPUT_BUDGET: ${{ needs.plan.outputs.budget }}
+          RUNNER_SMOKE: ${{ needs.plan.outputs.smoke }}
+          DEADLINE_MIN: ${{ needs.plan.outputs.deadline }}
+          INPUT_FIELD: ${{ needs.plan.outputs.field }}
+          INPUT_ONLY: ${{ needs.plan.outputs.only }}
+          INPUT_MAX_SPECIES: ${{ needs.plan.outputs.maxspecies }}
+          INPUT_FREE_PROTECT: ${{ needs.plan.outputs.freeprotect }}
+          PREV_FILE: /tmp/start-sets.json
+          OUT_DIR: sets-out
+        run: node scripts/build-sets.js
+      - name: Keep this slice's result
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sets-slice-${{ matrix.slice }}
+          path: sets-out/slice-${{ matrix.slice }}.json
+          retention-days: 7
+          if-no-files-found: ignore
+
+  merge:
+    needs: [plan, build]
+    if: ${{ always() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Choose the starting library
+        run: |
+          cp data/set-library.json /tmp/start-sets.json 2>/dev/null || echo '{"entries":{}}' > /tmp/start-sets.json
+          if git ls-remote --exit-code --heads origin knowledge >/dev/null 2>&1; then
+            git fetch --quiet origin knowledge
+            if git show origin/knowledge:data/set-library.json > /tmp/kb-sets.json 2>/dev/null; then cp /tmp/kb-sets.json /tmp/start-sets.json; echo "Starting from the knowledge branch."; fi
+          fi
+      - name: Collect the slices
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p parts
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'sets-slice-*' --dir parts || echo "No slice results could be downloaded."
+          find parts -name 'slice-*.json' | sort
+      - name: Put the slices together
+        env:
+          PREV_FILE: /tmp/start-sets.json
+          PARTS_DIR: parts
+          OUT_DIR: sets-final
+          SLICES: ${{ needs.plan.outputs.of }}
+        run: node scripts/merge-sets.js
+      - name: Keep the combined result
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: set-library
+          path: sets-final
+          retention-days: 30
+          if-no-files-found: ignore
+      - name: Save to the knowledge branch
+        if: ${{ needs.plan.outputs.publish == 'true' && hashFiles('sets-final/set-library.json') != '' }}
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          PUBLISH_BRANCH: ${{ needs.plan.outputs.branch }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$PUBLISH_BRANCH" "origin/$DEFAULT_BRANCH"
+          cp sets-final/set-library.json data/set-library.json
+          git add data/set-library.json
+          if git diff --cached --quiet; then echo "Nothing changed compared with $DEFAULT_BRANCH."; exit 0; fi
+          git commit -m "Set library: updated by the weekly job"
+          git push --force origin "$PUBLISH_BRANCH"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Saved to the \`$PUBLISH_BRANCH\` branch. To use it, open a pull request from \`$PUBLISH_BRANCH\` into \`$DEFAULT_BRANCH\` and merge it: https://github.com/$GITHUB_REPOSITORY/compare/$DEFAULT_BRANCH...$PUBLISH_BRANCH" >> "$GITHUB_STEP_SUMMARY"
