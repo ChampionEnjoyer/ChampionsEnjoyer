@@ -3,123 +3,15 @@
 // It loads the app's own browser scripts (engine, bot, sim, core, evolve, tournament) in Node VM contexts and plays the games on
 // worker threads, so the numbers come from exactly the same code as the website. No app file is modified.
 //
-//   node scripts/run-evolve.js [--input evolve-input.txt] [--mode evolve|tournament] [--budget standard]
+//   node scripts/run-evolve.js [--input evolve-input.txt] [--mode evolve|tournament|sweep] [--budget standard]
 //        [--star "Virizion"] [--share 35] [--allow-swap true|false] [--field N] [--threads N]
-//        [--deadline-min 110] [--out evolve-out] [--seed N] [--smoke]
+//        [--deadline-min 110] [--out evolve-out] [--seed N] [--sweep-width all|N] [--smoke]
 // Every option can also come from an environment variable (INPUT_MODE, INPUT_BUDGET, INPUT_STAR, INPUT_SHARE,
 // INPUT_ALLOW_SWAP, INPUT_FIELD, INPUT_SEED), which is how the workflow passes the manual inputs safely.
 'use strict';
-const fs = require('fs'), path = require('path'), vm = require('vm'), os = require('os'), crypto = require('crypto');
-const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
-
-const SITE = path.resolve(__dirname, '..');              // repository root: holds js/ and data/
-const WORKER_SCRIPTS = ['engine.js', 'enginepatch.js', 'bot.js', 'sim.js'];
-const MAIN_SCRIPTS = ['engine.js', 'enginepatch.js', 'bot.js', 'sim.js', 'core.js', 'db.js', 'pool.js', 'evolve-config.js', 'set-guard.js', 'fill.js', 'eval-stats.js', 'evaluate.js', 'evolve.js', 'tournament.js'];
-
-// The browser scripts expect `globalThis`, `self`, TextEncoder, timers and crypto. Nothing else is needed.
-function newContext(files) {
-  const ctx = { console, TextEncoder, TextDecoder, setTimeout, clearTimeout, crypto: crypto.webcrypto };
-  ctx.globalThis = ctx; ctx.self = ctx; vm.createContext(ctx);
-  for (const f of files) vm.runInContext(fs.readFileSync(path.join(SITE, 'js', f), 'utf8') + (f === 'engine.js' ? '\n;globalThis.PSEngine = PSEngine;' : ''), ctx, { filename: f });
-  return ctx;
-}
-
-// ------------------------------------------------------------------ worker thread: plays one match job at a time
-if (!isMainThread) {
-  const ctx = newContext(WORKER_SCRIPTS);
-  for (const p of workerData.enginePatches) ctx.EnginePatch.apply(p);
-  parentPort.on('message', (m) => {
-    try { parentPort.postMessage({ id: m.job.id, res: ctx.Sim.runMatch(m.job) }); }
-    catch (e) { parentPort.postMessage({ id: m.job.id, error: String(e && e.message || e) }); }
-  });
-  parentPort.postMessage({ ready: true });
-}
-
-// ------------------------------------------------------------------ options
-function opt(name, env, dflt) {
-  const i = process.argv.indexOf('--' + name);
-  if (i > 0 && i + 1 < process.argv.length && !process.argv[i + 1].startsWith('--')) return process.argv[i + 1];
-  const v = process.env[env]; return v !== undefined && v !== '' ? v : dflt;
-}
-const flag = (name) => process.argv.includes('--' + name);
-const EVOLVE_DEPTHS = ['quick', 'standard', 'thorough'], TOURNAMENT_DEPTHS = ['sprint', 'focused', 'rigorous'];
-const pct = (x, d = 1) => (x * 100).toFixed(d) + '%';
-const fmtDur = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return (h ? h + ' h ' : '') + (h || m ? m + ' min ' : '') + (s % 60) + ' s'; };
-function die(msg) { console.error('ERROR: ' + msg); process.exit(1); }
-
-// ------------------------------------------------------------------ a worker-thread pool with the same interface the app's pool has
-class NodePool {
-  constructor(enginePatches, threads, deadline) {
-    this.enginePatches = enginePatches; this.size = threads; this.deadline = deadline; this.workers = [];
-    this.cache = new Map(); this.meter = new PoolKit.Meter(0); this.over = false; this.chain = Promise.resolve(); this.hits = 0; this.playedGames = 0;
-    this._closing = false; this._onWorkerFail = null; this._workerError = null;
-  }
-  async init() {
-    await Promise.all(Array.from({ length: this.size }, () => new Promise((resolve, reject) => {
-      const w = new Worker(__filename, { workerData: { enginePatches: this.enginePatches } });
-      let ready = false;
-      w.once('message', (m) => { if (m.ready) { ready = true; resolve(); } });
-      w.on('error', (err) => {
-        if (!ready) { reject(err); return; }
-        this._workerError = err;
-        if (this._onWorkerFail) this._onWorkerFail(err);
-      });
-      w.on('exit', (code) => {
-        if (this._closing || code === 0) return;
-        const err = new Error(`Worker exited unexpectedly with code ${code}`);
-        if (!ready) { reject(err); return; }
-        this._workerError = err;
-        if (this._onWorkerFail) this._onWorkerFail(err);
-      });
-      this.workers.push(w);
-    })));
-  }
-  beginRun() { this.meter = new PoolKit.Meter(this.meter.gps()); }
-  lastGps() { return this.meter.gps(); }
-  static key(job) { return crypto.createHash('sha1').update(JSON.stringify([job.A, job.B, job.n, job.seed, job.mustA || null, job.mustB || null, job.track ? 1 : 0])).digest('base64').slice(0, 14); }
-  run(jobs, onResult) { const p = this.chain.then(() => this._run(jobs, onResult)); this.chain = p.catch(() => { }); return p; }
-  _run(jobs, onResult) {
-    return new Promise((resolve, reject) => {
-      if (this._workerError) { reject(this._workerError); return; }
-      const out = {}; const todo = []; let inflight = 0, finished = false;
-      const cleanup = () => { if (this._onWorkerFail === fail) this._onWorkerFail = null; };
-      const done = () => { if (finished) return; finished = true; cleanup(); resolve(out); };
-      const fail = (err) => { if (finished) return; finished = true; cleanup(); reject(err instanceof Error ? err : new Error(String(err))); };
-      this._onWorkerFail = fail;
-      for (const job of jobs) {
-        const k = NodePool.key(job); const hit = this.cache.get(k);
-        if (hit) {
-          this.hits++;
-          const r = Object.assign({ id: job.id, leadsA: {}, picksA: {} }, hit);
-          out[job.id] = r;
-          if (onResult) { try { onResult(r); } catch (e) { fail(e); return; } }
-        } else todo.push({ job, k });
-      }
-      let next = 0;
-      const pump = () => {
-        if (finished) return;
-        if (this.over || Date.now() > this.deadline) { this.over = true; if (inflight === 0) fail(new Error('time-limit')); return; }
-        if (next >= todo.length && inflight === 0) { done(); return; }
-        for (const w of this.workers) {
-          if (w._busy || next >= todo.length) continue;
-          const item = todo[next++]; w._busy = true; inflight++;
-          const handler = (m) => {
-            if (m.id !== item.job.id) return; w.off('message', handler); w._busy = false; inflight--;
-            if (m.error) { fail(new Error(m.error)); return; }
-            const res = m.res; out[item.job.id] = res; this.meter.add(res.n); this.playedGames += res.n;
-            this.cache.set(item.k, { a: res.a, b: res.b, t: res.t, n: res.n, turns: res.turns, leadsA: res.leadsA, picksA: res.picksA, summaries: res.summaries || undefined });
-            if (onResult) { try { onResult(res); } catch (e) { fail(e); return; } }
-            pump();
-          };
-          w.on('message', handler); w.postMessage({ job: item.job });
-        }
-        if (next >= todo.length && inflight === 0) done();
-      };
-      pump();
-    });
-  }
-  async close() { this._closing = true; this._onWorkerFail = null; await Promise.all(this.workers.map(w => w.terminate())); }
-}
+const fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto');
+const { SITE, newContext, NodePool, opt, flag, pct, fmtDur, die, isMainThread, MAIN_SCRIPTS } = require('./node-pool');
+const EVOLVE_DEPTHS = ['quick', 'standard', 'thorough'], SWEEP_DEPTHS = ['quick', 'standard', 'thorough'], TOURNAMENT_DEPTHS = ['sprint', 'focused', 'rigorous'];
 
 // ------------------------------------------------------------------ main
 async function main() {
@@ -134,10 +26,14 @@ async function main() {
   const allowSwap = !/^(false|0|no|off)$/i.test(String(opt('allow-swap', 'INPUT_ALLOW_SWAP', 'true')).trim());
   // with swaps on, any legal Pokémon may be tried (each swap must also pass a fresh-games test); --allow-swap-any false limits it to the top-team library
   const allowSwapAny = allowSwap && !/^(false|0|no|off)$/i.test(String(opt('allow-swap-any', 'INPUT_ALLOW_SWAP_ANY', 'true')).trim());
+  // sweep mode: try every legal Pokémon ("all") or only the N best-fitting per slot
+  const rawWidth = String(opt('sweep-width', 'INPUT_SWEEP_WIDTH', 'all')).trim().toLowerCase();
+  const sweepWidth = rawWidth === '' || rawWidth === 'all' ? 0 : parseInt(rawWidth, 10);
+  if (rawWidth !== '' && rawWidth !== 'all' && (!/^\d+$/.test(rawWidth) || !(sweepWidth >= 5))) die(`sweep width must be "all" or a whole number of at least 5, got "${rawWidth}".`);
   const rawField = String(opt('field', 'INPUT_FIELD', '')).trim();
   const fieldN = rawField === '' ? 0 : parseInt(rawField, 10);
   if (rawField !== '' && (!/^\d+$/.test(rawField) || !Number.isInteger(fieldN) || fieldN < 2)) die(`field must be a whole number of at least 2 (or blank for all teams), got "${rawField}".`);
-  const deadlineMin = Math.max(0.05, +opt('deadline-min', 'DEADLINE_MIN', 110));
+  const deadlineMin = Math.min(process.env.GITHUB_ACTIONS ? 345 : 1e9, Math.max(0.05, +opt('deadline-min', 'DEADLINE_MIN', 110) || 110));   // GitHub stops a job at 360 minutes: finish and save before that
   // No seed given: pick a fresh one so every run explores differently. It is saved in the result, so a run can be repeated with --seed.
   const seedRaw = String(opt('seed', 'INPUT_SEED', '')).trim();
   const seed = seedRaw === '' ? 1000 + crypto.randomInt(0, 100000000) : parseInt(seedRaw, 10);
@@ -146,8 +42,8 @@ async function main() {
   // 1. settings
   const tourDepth = TOURNAMENT_DEPTHS.includes(budget) || (smoke && budget === 'tiny' && mode === 'tournament');
   if (!mode) mode = TOURNAMENT_DEPTHS.includes(budget) ? 'tournament' : 'evolve';
-  if (!['evolve', 'tournament'].includes(mode)) die(`mode must be "evolve" or "tournament", got "${mode}".`);
-  const okDepths = mode === 'tournament' ? TOURNAMENT_DEPTHS : EVOLVE_DEPTHS;
+  if (!['evolve', 'tournament', 'sweep'].includes(mode)) die(`mode must be "evolve", "tournament" or "sweep", got "${mode}".`);
+  const okDepths = mode === 'tournament' ? TOURNAMENT_DEPTHS : mode === 'sweep' ? SWEEP_DEPTHS : EVOLVE_DEPTHS;
   if (!okDepths.includes(budget) && !(smoke && budget === 'tiny')) die(`budget "${budget}" does not fit mode "${mode}". For ${mode} use one of: ${okDepths.join(', ')}.`);
   void tourDepth;
   const sharePct = parseFloat(shareIn); if (!(sharePct >= 10 && sharePct <= 100)) die(`minimum share must be a number from 10 to 100 (percent), got "${shareIn}".`);
@@ -155,7 +51,7 @@ async function main() {
 
   // 2. engine, rules and meta field (same steps the page and the queue runner take)
   const ctx = newContext(MAIN_SCRIPTS);
-  const { Core, DexDB, PoolKit: PK, Evolve, Tournament, EnginePatch } = ctx; global.PoolKit = PK;
+  const { Core, DexDB, PoolKit: PK, Evolve, Tournament, Sweep, EnginePatch } = ctx; global.PoolKit = PK;
   const legal0 = JSON.parse(fs.readFileSync(path.join(SITE, 'data', 'legal.json'), 'utf8'));
   const meta0 = JSON.parse(fs.readFileSync(path.join(SITE, 'data', 'meta.json'), 'utf8'));
   const ap = DexDB.applyAll(legal0, meta0, []);
@@ -186,10 +82,10 @@ async function main() {
     autoApply: false, keep,
     lock: sets.map(() => ({ item: false, ability: false, nature: false, sp: false, moves: [false, false, false, false] })),
     allow: sets.map(() => ({ item: true, moves: true, ability: true, spread: true })),
-    allowSwap, allowSwapAny, starIndex, share: sharePct / 100, budget, mode, seed,
+    allowSwap, allowSwapAny, starIndex, share: sharePct / 100, budget, mode, seed, sweepWidth,
   };
   const field = meta.teams;
-  const estGames = mode === 'tournament' ? Tournament.estimateGames(budget, field.length).total : ((Evolve.BUDGET_GAMES && Evolve.BUDGET_GAMES[budget]) || 16000);
+  const estGames = mode === 'tournament' ? Tournament.estimateGames(budget, field.length).total : mode === 'sweep' ? Sweep.estimateGames(budget, field.length, Sweep.enumerate(sets, cfg, meta, sweepWidth, new Set()).length) : ((Evolve.BUDGET_GAMES && Evolve.BUDGET_GAMES[budget]) || 16000);
   const original = Core.exportTeam(sets);
   console.log(`Team: ${sets.map(s => s.species).join(', ')}`);
   if (filled.changes.length) console.log('Filled from the meta: ' + filled.changes.join('; '));
@@ -208,8 +104,8 @@ async function main() {
   const onCheckpoint = (st) => { checkpoint = JSON.parse(JSON.stringify(st)); if (pool.cache.size) pool.cache.clear(); };
   let out = null, stopped = false, failure = '';
   try {
-    const fn = mode === 'tournament' ? Tournament.runTournament : Evolve.evolveTeam;
-    out = await fn(JSON.parse(JSON.stringify(sets)), cfg, { pool, field, meta, resume: null, onProgress, onCheckpoint });
+    const fn = mode === 'tournament' ? Tournament.runTournament : mode === 'sweep' ? Sweep.run : Evolve.evolveTeam;
+    out = await fn(JSON.parse(JSON.stringify(sets)), cfg, { pool, field, meta, resume: null, onProgress, onCheckpoint, msLeft: () => pool.deadline - Date.now() });
   } catch (e) {
     if (pool.over || (e && e.message === 'time-limit')) stopped = true; else failure = String(e && e.stack || e);
   }
@@ -225,12 +121,12 @@ async function main() {
   const accepted = out ? (out.accepted || []) : ((checkpoint && checkpoint.accepted) || []);
   const result = {
     status: out ? 'done' : (partial ? 'time-limit-partial' : 'time-limit-nothing'),
-    settings: { mode, budget, star: starIndex >= 0 ? sets[starIndex].species : null, minShare: sharePct, allowSwap, fieldTeams: field.length, threads, seed, deadlineMin },
+    settings: { mode, budget, star: starIndex >= 0 ? sets[starIndex].species : null, minShare: sharePct, allowSwap, fieldTeams: field.length, threads, seed, deadlineMin, sweepWidth: mode === 'sweep' ? (sweepWidth || 'all') : undefined },
     filledFromMeta: filled.changes, games, elapsedSeconds: Math.round(elapsed), gamesPerSecond: Math.round(games / Math.max(1, elapsed) * 10) / 10,
     changed: out ? out.changed : !!partial && Core.exportTeam(partial) !== original,
     validation: v, accepted, originalSets: sets, evolvedSets, offMeta: out && out.offMeta || null, h2hVsOriginal: out && out.h2hVsOriginal || null,
     board: out && out.board || null, history: out && out.history || null, tried: out && out.tried || null, rounds: out ? out.gens : (checkpoint ? (checkpoint.gen != null ? checkpoint.gen : checkpoint.epoch) : null),
-    finalSummary: out && out.finalSummary || null, starSpecies: out && out.starSpecies || [], promoteCheck: out && out.promoteCheck || null, phaseLog: out && out.phaseLog || null,
+    finalSummary: out && out.finalSummary || null, starSpecies: out && out.starSpecies || [], promoteCheck: out && out.promoteCheck || null, phaseLog: out && out.phaseLog || null, sweep: out && out.sweep || null,
   };
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, 'result.json'), JSON.stringify(result, null, 1));
@@ -238,7 +134,7 @@ async function main() {
   fs.writeFileSync(path.join(outDir, 'evolved-team.txt'), evolvedText + '\n');
 
   const L = [];
-  L.push(`# Champions team lab: ${mode === 'tournament' ? 'tournament' : 'evolve'} run`);
+  L.push(`# Champions team lab: ${mode === 'tournament' ? 'tournament' : mode === 'sweep' ? 'sweep' : 'evolve'} run`);
   if (result.status === 'done') L.push(result.changed ? '**Finished.** The search found changes that beat the original.' : '**Finished.** No change beat the original team, so the evolved team is the same as the original.');
   else if (result.status === 'time-limit-partial') L.push(`**Stopped at the ${deadlineMin}-minute limit.** Below is the best team found so far. It has NOT been checked against the original on unseen games, so treat it as a candidate only.`);
   else L.push(`**Stopped at the ${deadlineMin}-minute limit before the first round finished.** Try a shallower depth, a smaller field, or more time.`);
@@ -255,6 +151,16 @@ async function main() {
   }
   if (result.h2hVsOriginal) L.push('', `Head to head, evolved vs original: ${pct(result.h2hVsOriginal.rate)} over ${result.h2hVsOriginal.n.toLocaleString('en-US')} games.`);
   if (result.offMeta && result.offMeta.orig != null && result.offMeta.evo != null) L.push('', `Against unusual (off-meta) teams: original ${pct(result.offMeta.orig)}, evolved ${pct(result.offMeta.evo)}.`);
+  if (mode === 'sweep' && result.sweep) {
+    L.push('', '## What the sweep tried', '', `Pokémon tried per slot: ${result.sweep.width === 'all' ? 'every legal Pokémon' : 'the best ' + result.sweep.width + ' fits'}. Items: every legal item for each Pokémon. Abilities: every ability each Pokémon can have.`, '');
+    for (const r of result.sweep.rounds) {
+      if (r.skipped) { L.push(`- Round ${r.round}: not run (${r.skipped}).`); continue; }
+      L.push(`### Round ${r.round}`, '', `${r.options.toLocaleString('en-US')} options tried (${r.counts.mon.toLocaleString('en-US')} Pokémon swaps, ${r.counts.item.toLocaleString('en-US')} items, ${r.counts.ability} abilities), ${r.games.toLocaleString('en-US')} games, ${fmtDur(r.seconds)}. ${r.accepted ? 'Kept: **' + r.accepted + '**.' : 'Nothing cleared the bar.'}`, '');
+      if (r.top && r.top.length) { L.push('Best-looking options after the screening rounds (average gain per matchup, over how many looks):', '', '| Option | Gain | Looks |', '|---|---|---|'); r.top.forEach(t => L.push(`| ${t.desc} | ${t.gain >= 0 ? '+' : ''}${(t.gain * 100).toFixed(1)} points | ${t.looks} |`)); L.push(''); }
+      if (r.finalists && r.finalists.length) { L.push('Fresh, full-field test of the finalists:', '', '| Option | Gain | z | Result |', '|---|---|---|---|'); r.finalists.forEach(f => L.push(`| ${f.desc} | ${f.diff >= 0 ? '+' : ''}${(f.diff * 100).toFixed(1)} points | ${f.z.toFixed(2)} | ${f.verdict}${f.longer ? ' (longer test: ' + (f.longer.diff >= 0 ? '+' : '') + (f.longer.diff * 100).toFixed(1) + ' points, z ' + f.longer.z.toFixed(2) + ')' : ''} |`)); L.push(''); }
+    }
+    L.push('How to read this: with thousands of options each judged on a few games, the screening is noisy. It reliably finds large gains and can miss small ones. A change is kept only if it wins on fresh games with a stricter bar than a normal Evolve step (z of 2.33), so a kept change is unlikely to be luck, but a missing change does not prove no better option exists.');
+  }
   L.push('', '## Accepted changes', '');
   if (accepted.length) accepted.forEach(a => L.push(`- ${a.desc}${a.z != null ? ` (z ${(+a.z).toFixed(1)})` : ''}`)); else L.push('None.');
   L.push('', '## Original team (Showdown export)', '', '```', original, '```', '', '## Evolved team (Showdown export)', '', '```', evolvedText, '```', '');
