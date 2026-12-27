@@ -1,0 +1,6 @@
+{
+  "version": 0,
+  "updated": null,
+  "note": "The opponent AI's tuning numbers. Empty means the hand-set defaults in js/bot.js. The weekly 'Learn the opponent AI' job proposes a new file on a separate branch; merge it to use it.",
+  "params": {}
+}
