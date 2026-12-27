@@ -89,6 +89,8 @@
     // jobs: [{id, A, B, n, seed, mustA?, mustB?}]. onResult(res) per finished job. Resolves with results by id.
     // Rejects with Error('cancelled') if cancel() is called.
     run(jobs, onResult) {
+      // the opponent AI's learned settings (data/bot-params.json) ride along on every job; a job's own bot options win
+      if (this.botOpts) { const bo = this.botOpts; jobs = jobs.map(j => Object.assign({}, j, { bot: Object.assign({}, bo, j.bot) })); }
       // runs are serialized: a second call waits for the first to finish
       const prev = this._chain || Promise.resolve();
       const mine = prev.catch(() => { }).then(() => this._run(jobs, onResult));
