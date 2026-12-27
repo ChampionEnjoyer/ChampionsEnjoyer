@@ -43,7 +43,9 @@
 
   // ---- build the options for one field
   function build(kind, i, k) {
-    const t = Store.get(A.route.id); if (!t) return null; const s = t.sets[i]; if (!s) return null; const sp = Core.specInfo(s.species);
+    const t = Store.get(A.route.id); if (!t) return null; const s = t.sets[i] || null;
+    if (!s && !(kind === 'species' && i === t.sets.length)) return null; // the picker for the next empty slot has no set yet
+    const sp = s ? Core.specInfo(s.species) : null;
     if (kind === 'species') {
       const usage = A.meta.usage || {};
       const opts = Core.LEGAL.species.map(x => {
@@ -51,7 +53,7 @@
         return { v: x.n, types: x.t, megas: (x.mg || []).map(m => ({ forme: m.forme, types: m.types })), note: on ? 'Already on your team' : '', disabled: on, tag: x.mg && x.mg.length ? 'Mega' : '', pct: usage[x.n] || 0, base: x.b };
       });
       const common = Object.keys(usage).sort((a, b) => usage[b] - usage[a]).slice(0, 14).map(n => [n, usage[n]]);
-      return { kind, title: 'Choose a Pokémon', sub: `for slot ${i + 1}`, cur: s.species, opts, common, blank: null, pick: (v) => UI.changes.species({ value: v, dataset: { i: String(i) } }) };
+      return { kind, title: 'Choose a Pokémon', sub: `for slot ${i + 1}`, cur: s ? s.species : '', opts, common, blank: null, pick: (v) => UI.changes.species({ value: v, dataset: { i: String(i) } }) };
     }
     if (kind === 'item') {
       const heldBy = new Map(t.sets.filter((_, q) => q !== i && _.item).map(y => [y.item, y.species]));
