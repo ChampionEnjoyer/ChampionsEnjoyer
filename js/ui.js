@@ -50,7 +50,7 @@
     try {
       bootMsg('Loading the battle engine. The first load is the slowest.', 10);
       await loadScript('js/engine.js'); await loadScript('js/enginepatch.js'); bootMsg('Loading the simulator…', 40);
-      for (const f of ['bot.js', 'sim.js', 'core.js', 'damage.js', 'replay.js', 'pool.js', 'evolve-config.js', 'set-guard.js', 'eval-stats.js', 'calc-meta.js','evaluate.js', 'evolve.js', 'mega-check.js', 'tournament.js', 'charts.js', 'sprite.js', 'dex-text.js', 'db.js', 'guide.js', 'store.js', 'ui-roster.js', 'ui-combo.js', 'ui-info.js', 'ui-team.js', 'ui-evolve.js', 'ui-queue.js', 'ui-db.js', 'ui-lab.js', 'ui-replay.js']) await loadScript('js/' + f);
+      for (const f of ['bot.js', 'sim.js', 'core.js', 'damage.js', 'replay.js', 'pool.js', 'evolve-config.js', 'set-guard.js', 'fill.js', 'league.js', 'eval-stats.js', 'calc-meta.js','evaluate.js', 'evolve.js', 'mega-check.js', 'tournament.js', 'charts.js', 'sprite.js', 'dex-text.js', 'db.js', 'guide.js', 'store.js', 'ui-roster.js', 'ui-combo.js', 'ui-info.js', 'ui-team.js', 'ui-evolve.js', 'ui-queue.js', 'ui-db.js', 'ui-lab.js', 'ui-replay.js']) await loadScript('js/' + f);
       const [legal, meta] = await Promise.all([fetch('data/legal.json').then(r => r.json()), fetch('data/meta.json').then(r => r.json())]);
       Core.setLegal(legal); A.legal = legal; A.meta = meta;
       const lim = /[?&]n=(\d+)/.exec(location.search); if (lim) A.meta.teams = A.meta.teams.slice(0, +lim[1]); // test hook: limit the field
@@ -197,7 +197,7 @@
         onCheckpoint: (st) => { const now = Date.now(); if (now - last > 12000) { last = now; Store.saveRun(Object.assign({}, run, { evo: st })); } },
       });
       const cur = Store.get(teamId);
-      if (cur) Store.saveTeam(Object.assign({}, cur, { evo: { at: Date.now(), cfg: { mode: cfg.mode || 'evolve', budget: cfg.budget, starIndex: cfg.starIndex, share: cfg.share, allowSwap: cfg.allowSwap }, evolved: out.evolved, changed: out.changed, accepted: out.accepted, tried: out.tried, mode: out.mode || 'evolve', history: out.history || null, offMeta: out.offMeta || null, h2h: out.h2hVsOriginal || null, board: out.board || null, gens: out.gens, games: out.games, seconds: out.seconds, validation: out.validation, baseSig: UI.teamSig(team.sets) , finalSummary: out.finalSummary || null, starSpecies: out.starSpecies || [], promoteCheck: out.promoteCheck || null} }));
+      if (cur) Store.saveTeam(Object.assign({}, cur, { evo: { at: Date.now(), cfg: { mode: cfg.mode || 'evolve', budget: cfg.budget, starIndex: cfg.starIndex, share: cfg.share, allowSwap: cfg.allowSwap, allowSwapAny: cfg.allowSwapAny }, evolved: out.evolved, changed: out.changed, accepted: out.accepted, tried: out.tried, mode: out.mode || 'evolve', history: out.history || null, offMeta: out.offMeta || null, h2h: out.h2hVsOriginal || null, board: out.board || null, gens: out.gens, games: out.games, seconds: out.seconds, validation: out.validation, baseSig: UI.teamSig(team.sets) , finalSummary: out.finalSummary || null, starSpecies: out.starSpecies || [], promoteCheck: out.promoteCheck || null} }));
       Store.deleteRun(run.id); UI.toast('Evolution finished');
       if (cfg.autoApply && out.changed) UI.applyEvolved(teamId, true);
     } catch (e) {
@@ -235,6 +235,35 @@
   }
   UI.startMegaCheck = startMegaCheck;
 
+  // counter test: the most used teams adapt to this team, then its win rate against them is measured again
+  async function startLeague(teamId, budget) {
+    if (A.run) { UI.toast('A run is already in progress.'); return; }
+    let team = Store.get(teamId); if (!team) return;
+    team = UI.fillTeam(team);
+    const problems = Core.validate(team.sets); if (problems.length) { UI.toast('Fix the legality problems first.'); return; }
+    if (!A.meta || !A.meta.teams || !A.meta.teams.length) { UI.toast('The meta field has not loaded yet.'); return; }
+    await A.pool.init();
+    const id = Store.newId(), sig = UI.teamSig(team.sets);
+    A.run = { id, kind: 'league', teamId, budget, progress: null, paused: false, label: team.name || 'Team' };
+    const refresh = () => { if (A.route.v === 'team' && A.route.id === teamId) render(true); else softRender(); };
+    wake(); refresh();
+    try {
+      const res = await League.run(Core.clone(team.sets), {
+        field: A.meta.teams, pool: A.pool, meta: A.meta, budget,
+        onProgress: (p) => { if (!A.run || A.run.id !== id) return; A.run.progress = p; renderRunBar(); },
+      });
+      const cur = Store.get(teamId);
+      if (cur) {
+        if (UI.teamSig(cur.sets) !== sig) UI.toast('The team changed while the test ran, so the result was not saved.', 6000);
+        else { Store.saveTeam(Object.assign({}, cur, { league: Object.assign({ sig }, res) })); UI.toast('Counter test finished'); }
+      }
+      A.gps = A.pool.lastGps() || A.gps;
+    } catch (e) {
+      if (e && e.message === 'cancelled') UI.toast('Run cancelled'); else { UI.toast('The run stopped: ' + (e && e.message || e), 6000); console.error(e); }
+    } finally { A.run = null; unwake(); refresh(); }
+  }
+  UI.startLeague = startLeague;
+
   // empty item or move slots are filled from the meta before a team is tested
   UI.fillTeam = (team) => {
     if (!A.meta) return team; const r = Core.fillBlanks(team.sets, A.meta); if (!r.changes.length) return team;
@@ -257,16 +286,16 @@
     const host = $('runbar-host'); if (!host) return; const r = A.run;
     if (!r) { host.innerHTML = ''; return; }
     const p = r.progress; const frac = p ? Math.min(1, (p.doneGames != null ? p.doneGames : p.spent) / Math.max(1, p.totalGames)) : 0;
-    const stage = r.mode === 'tournament' ? (p ? `Epoch ${p.gen || 1} of ${p.epochs} · ${p.stage}` : 'Starting') : r.kind === 'mega' ? (p ? p.stage : 'Starting') : r.kind === 'evolve' ? (p ? ({ search: 'Searching', screen: 'Screening changes', confirm: 'Confirming the best', generation: 'Next round', validate: 'Final check on fresh games' }[p.stage] || 'Working') + (p.gen ? ` · round ${p.gen}` : '') : 'Starting') : (p ? (p.phase === 1 ? 'Screening every pick' : 'Confirming on fresh games') : 'Starting');
+    const stage = r.mode === 'tournament' ? (p ? `Epoch ${p.gen || 1} of ${p.epochs} · ${p.stage}` : 'Starting') : (r.kind === 'mega' || r.kind === 'league') ? (p ? p.stage : 'Starting') : r.kind === 'evolve' ? (p ? ({ search: 'Searching', screen: 'Screening changes', confirm: 'Confirming the best', 'swap-check': 'Testing a Pokémon swap on fresh games', generation: 'Next round', validate: 'Final check on fresh games' }[p.stage] || 'Working') + (p.gen ? ` · round ${p.gen}` : '') : 'Starting') : (p ? (p.phase === 1 ? 'Screening every pick' : 'Confirming on fresh games') : 'Starting');
     const eta = p && p.eta ? PoolKit.fmtRange(p.eta) : 'measuring speed…';
-    host.innerHTML = `<div class="runbar" role="status" aria-live="polite"><div class="inner"><div class="row spread"><div><b>${r.mode === 'tournament' ? 'Tournament' : r.kind === 'mega' ? 'Mega check' : r.kind === 'evolve' ? 'Evolving' : 'Simulating'} ${esc(r.label)}</b> <span class="muted small">${esc(stage)}</span></div><div class="row tight"><button class="btn small" data-act="run-pause">${r.paused ? 'Resume' : 'Pause'}</button><button class="btn small danger" data-act="run-cancel">Cancel</button></div></div><div class="bar" aria-hidden="true"><i style="width:${(frac * 100).toFixed(1)}%"></i></div><div class="row spread small muted"><span class="mono">${Math.round(frac * 100)}% · ${p ? (p.doneGames != null ? p.doneGames : p.spent).toLocaleString() : 0} of about ${p ? p.totalGames.toLocaleString() : '…'} games</span><span>${r.paused ? 'Paused' : (p && p.eta ? (p.eta.mid < 20 ? 'Under half a minute left' : 'About ' + esc(eta) + ' left') : 'Measuring speed…')}${p ? ' · ' + PoolKit.fmtDur(p.elapsed) + ' elapsed' : ''}</span></div><div class="muted small">${r.kind === 'mega' ? 'Keep this page open. This check cannot be resumed, so cancelling or closing the page means starting it again.' : 'Keep this page open. Progress saves automatically and you can resume on another device.'}</div></div></div>`;
+    host.innerHTML = `<div class="runbar" role="status" aria-live="polite"><div class="inner"><div class="row spread"><div><b>${r.mode === 'tournament' ? 'Tournament' : r.kind === 'mega' ? 'Mega check' : r.kind === 'league' ? 'Counter test' : r.kind === 'evolve' ? 'Evolving' : 'Simulating'} ${esc(r.label)}</b> <span class="muted small">${esc(stage)}</span></div><div class="row tight"><button class="btn small" data-act="run-pause">${r.paused ? 'Resume' : 'Pause'}</button><button class="btn small danger" data-act="run-cancel">Cancel</button></div></div><div class="bar" aria-hidden="true"><i style="width:${(frac * 100).toFixed(1)}%"></i></div><div class="row spread small muted"><span class="mono">${Math.round(frac * 100)}% · ${p ? (p.doneGames != null ? p.doneGames : p.spent).toLocaleString() : 0} of about ${p ? p.totalGames.toLocaleString() : '…'} games</span><span>${r.paused ? 'Paused' : (p && p.eta ? (p.eta.mid < 20 ? 'Under half a minute left' : 'About ' + esc(eta) + ' left') : 'Measuring speed…')}${p ? ' · ' + PoolKit.fmtDur(p.elapsed) + ' elapsed' : ''}</span></div><div class="muted small">${(r.kind === 'mega' || r.kind === 'league') ? 'Keep this page open. This check cannot be resumed, so cancelling or closing the page means starting it again.' : 'Keep this page open. Progress saves automatically and you can resume on another device.'}</div></div></div>`;
   }
 
   // ---------- actions ----------
   Object.assign(UI.actions, {
     'open-team': (el) => UI.go('team', el.dataset.id),
     'back-home': () => UI.go('home'),
-    'new-team': () => { const t = Store.saveTeam({ id: Store.newId(), name: 'New team', sets: blankTeam(), star: -1, share: 0.35 }); UI.go('team', t.id, 'sets'); },
+    'new-team': () => { const t = Store.saveTeam({ id: Store.newId(), name: 'New team', sets: [], star: -1, share: 0.35 }); UI.go('team', t.id, 'sets'); },
     'example-team': async () => { try { const txt = await fetch('data/example-team.txt').then(r => r.text()); const sets = Core.importTeam(txt); const t = Store.saveTeam({ id: Store.newId(), name: 'Virizion + Maushold', sets, star: 0, share: 0.35 }); UI.go('team', t.id, 'sets'); } catch (e) { UI.toast('Could not load the example'); } },
     'import-dialog': () => UI.dialog(`<h3>Paste a team</h3><p class="muted small">Showdown export format. Stat Points go on the EVs line (0 to 32 each, 66 in total).</p><textarea id="imp-text" placeholder="Virizion @ Life Orb&#10;Ability: Justified&#10;..."></textarea><div id="imp-err" class="err small"></div><div class="row" style="margin-top:10px"><button class="btn primary" data-act="import-go">Import</button><button class="btn" data-act="dlg-close">Cancel</button></div>`),
     'import-go': () => {
@@ -284,8 +313,8 @@
     'run-pause': () => { if (!A.run) return; if (A.run.paused) { A.pool.resume(); A.run.paused = false; } else { A.pool.pause(); A.run.paused = true; } renderRunBar(); },
     'run-cancel': () => { if (A.run) { A.pool.cancel(); } },
   });
-  function blankTeam() { return ['Rillaboom', 'Incineroar', 'Kingambit', 'Garchomp', 'Whimsicott', 'Sinistcha'].filter(n => Core.specInfo(n)).map(n => UI.defaultSet(n)); }
-  UI.defaultSet = (name) => Core.autoSet(name, A.meta.library);
+  // the meta set if there is one, otherwise a set built for the Pokémon (rest = the other Pokémon on the team, so the item stays free)
+  UI.defaultSet = (name, rest) => (globalThis.Fill && Fill.buildSet(name, A.meta, rest || [])) || Core.autoSet(name, A.meta.library);
 
   document.addEventListener('click', (ev) => {
     const el = ev.target.closest('[data-act]'); if (!el) return;
