@@ -51,7 +51,8 @@
       bootMsg('Loading the battle engine. The first load is the slowest.', 10);
       await loadScript('js/engine.js'); await loadScript('js/enginepatch.js'); bootMsg('Loading the simulator…', 40);
       for (const f of ['bot.js', 'sim.js', 'core.js', 'damage.js', 'replay.js', 'pool.js', 'evolve-config.js', 'set-guard.js', 'fill.js', 'league.js', 'eval-stats.js', 'calc-meta.js','evaluate.js', 'evolve.js', 'mega-check.js', 'tournament.js', 'charts.js', 'sprite.js', 'dex-text.js', 'db.js', 'guide.js', 'store.js', 'ui-roster.js', 'ui-combo.js', 'ui-info.js', 'ui-team.js', 'ui-evolve.js', 'ui-queue.js', 'ui-db.js', 'ui-lab.js', 'ui-replay.js']) await loadScript('js/' + f);
-      const [legal, meta] = await Promise.all([fetch('data/legal.json').then(r => r.json()), fetch('data/meta.json').then(r => r.json())]);
+      const [legal, meta, botParams] = await Promise.all([fetch('data/legal.json').then(r => r.json()), fetch('data/meta.json').then(r => r.json()), fetch('data/bot-params.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).catch(() => null)]);
+      A.botParams = botParams && botParams.params && Object.keys(botParams.params).length ? botParams : null; // the opponent AI's learned settings (optional file, written by the weekly learning job)
       Core.setLegal(legal); A.legal = legal; A.meta = meta;
       const lim = /[?&]n=(\d+)/.exec(location.search); if (lim) A.meta.teams = A.meta.teams.slice(0, +lim[1]); // test hook: limit the field
       bootMsg('Opening your saved teams…', 75);
@@ -62,6 +63,7 @@
       if (cloudMeta && cloudMeta.version && cloudMeta.version > meta.version && Array.isArray(cloudMeta.teams) && cloudMeta.teams.length) { A.meta = cloudMeta; A.metaNote = 'updated from the weekly refresh'; }
       A.legal0 = JSON.parse(JSON.stringify(A.legal)); A.meta0 = JSON.parse(JSON.stringify(A.meta));
       A.pool = new PoolKit.Pool({});
+      if (A.botParams) A.pool.botOpts = { params: A.botParams.params };
       UI.rebuildData(true);
       A.ready = true;
       Sprites.probe().then(ok => { if (ok) Sprites.enhance(document); });
@@ -141,7 +143,7 @@
       h += '<div class="stack">' + teams.map(t => `<div class="card team-card" role="button" tabindex="0" data-act="open-team" data-id="${esc(t.id)}"><div class="row spread"><b>${esc(t.name || 'Untitled team')}</b>${resultPill(t)}</div><div class="monrow">${t.sets.map((s, i) => UI.monChip(s, t.star === i)).join('')}</div></div>`).join('') + '</div>';
     }
     const m = A.meta;
-    h += `<div class="muted small">Meta data: ${m.teams.length} top teams, updated ${esc(m.date || m.version)}${A.metaNote ? ' (' + esc(A.metaNote) + ')' : ''}. Engine: Pokémon Showdown ${esc(m.engine && m.engine.commit || '')}, Champions rules. The weekly refresh replaces this data without changing the app.</div>`;
+    h += `<div class="muted small">Meta data: ${m.teams.length} top teams, updated ${esc(m.date || m.version)}${A.metaNote ? ' (' + esc(A.metaNote) + ')' : ''}. Engine: Pokémon Showdown ${esc(m.engine && m.engine.commit || '')}, Champions rules. The weekly refresh replaces this data without changing the app. Opponent AI: ${A.botParams ? 'learned settings, version ' + esc(A.botParams.version) + (A.botParams.updated ? ', ' + esc(String(A.botParams.updated).slice(0, 10)) : '') : 'hand-set settings'}.</div>`;
     h += '</div>';
     return h;
   }
