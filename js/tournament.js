@@ -42,7 +42,7 @@
     for (let attempt = 0; attempt < 6; attempt++) {
       let cur = base; const steps = 1 + Math.floor(rng() * 3); const descs = [];
       for (let s = 0; s < steps; s++) {
-        const nb = Evolve.neighbours(cur, cfg, meta, { rng, bulkBias: 0.65 }).filter(n => !Core.validate(n.team).length);
+        const nb = Evolve.neighbours(cur, Object.assign({}, cfg, { allowSwapAny: false }), meta, { rng, bulkBias: 0.65 }).filter(n => !Core.validate(n.team).length);
         if (!nb.length) break;
         const pick = pickNeighbour(nb, rng); cur = pick.team; descs.push(pick.desc);
       }
