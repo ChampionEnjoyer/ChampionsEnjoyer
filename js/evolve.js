@@ -8,6 +8,24 @@
   const GENERIC_ITEMS = ['Sitrus Berry', 'Leftovers', 'Life Orb', 'Focus Sash', 'Assault Vest', 'Choice Scarf', 'Choice Band', 'Choice Specs', 'Lum Berry', 'Mental Herb', 'Rocky Helmet', 'Wide Lens', 'Expert Belt', 'Weakness Policy', 'Safety Goggles'];
 
   const KIND_TO_OP = { mon: 'species', move: 'move', item: 'item', ability: 'ability', spread: 'spread' };
+  // A Pokémon swap is the biggest change Evolve can make, so it has to pass a second test on games nothing was chosen on.
+  const SWAP_FRESH_GAMES = 24, SWAP_Z = 1.645, SWAP_MIN_GAIN = 0.03, SWAP_WIDE_PER_SLOT = 8, MAX_SWAP_CHECKS = 2;
+  const wideCache = new Map();
+  // the best-fitting legal Pokémon for one slot that are NOT in the top-team library, each with a built set (cached per team)
+  function wideCandidates(team, slot, meta) {
+    if (!globalThis.Fill || !Fill.suggest) return [];
+    const key = slot + '|' + team.filter((_, q) => q !== slot).map(s => s.species + '/' + s.item).join('#');
+    if (wideCache.has(key)) return wideCache.get(key);
+    const inLib = new Set(Object.keys(meta.library || {}).map(k => meta.library[k].species));
+    let out = [];
+    try {
+      // at most two forms of one Pokémon (Rotom-Heat and Rotom-Wash, say), so a slot's candidates stay varied
+      const seen = {}; const dex = Core.dex();
+      out = Fill.suggest(team, meta, { n: SWAP_WIDE_PER_SLOT * 3, pool: 'any', slot, exclude: inLib }).filter(c => { const b = dex.species.get(c.species).baseSpecies; seen[b] = (seen[b] || 0) + 1; return seen[b] <= 2; }).slice(0, SWAP_WIDE_PER_SLOT);
+    } catch (e) { out = []; }
+    if (wideCache.size > 80) wideCache.delete(wideCache.keys().next().value);
+    wideCache.set(key, out); return out;
+  }
   const PHASE_SPLITS = [0.50, 0.80, 1.01];
 
   function mulberry(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -169,6 +187,13 @@
           t[i] = ns;
           pushIfOk({ kind: 'mon', desc: `Swap ${s.species} → ${ns.species}`, team: t, slot: i });
         }
+        // any other legal Pokémon, not only the ones in the top teams
+        if (cfg.allowSwapAny) {
+          for (const c of wideCandidates(team, i, meta)) {
+            const t = Core.clone(team); t[i] = Core.clone(c.set);
+            pushIfOk({ kind: 'mon', wide: true, desc: `Swap ${s.species} → ${c.species}`, team: t, slot: i });
+          }
+        }
       }
     });
     return out;
@@ -205,14 +230,25 @@
     return phases[Math.min(idx, phases.length - 1)];
   }
 
-  // cfg: {keep[], lock[], allow[], allowSwap, starIndex, share, budget, seed}
+  // fresh paired games, current team against the candidate, on seeds that were not used to pick it
+  async function freshCheck(pool, inc, cand, field, W, g, seed, starId, onRes) {
+    const all = field.map((_, j) => j);
+    const cs = await scoreTeams(pool, [inc, cand], all, field, W, g, seed, starId, onRes);
+    const diff = wmean(all.map((_, k) => cs[1][k] - cs[0][k]), all, W);
+    const sh = (p) => (p * g + 0.5) / (g + 1); let vv = 0;
+    all.forEach((j, k) => { const pc = sh(cs[1][k]), pi = sh(cs[0][k]); vv += W[j] * W[j] * (pc * (1 - pc) + pi * (1 - pi)) / g; });
+    const se = Math.sqrt(vv) + 1e-9;
+    return { diff, se, z: diff / se, games: g * all.length * 2 };
+  }
+
+  // cfg: {keep[], lock[], allow[], allowSwap, allowSwapAny, starIndex, share, budget, seed}
   async function evolveTeam(team0, cfg, ctx) {
     const { pool, field, meta } = ctx;
     const W = Evaluate.fieldWeights(field);
     const eCfg = getEvolveCfg(cfg);
     const tieMargin = typeof eCfg.tieMargin === 'number' ? eCfg.tieMargin : 0.005;
     const hasEvalStats = typeof globalThis.EvalStats !== 'undefined' && !!globalThis.EvalStats;
-    const budgetGames = BUDGET_GAMES[cfg.budget] || BUDGET_GAMES.standard;
+    const budgetGames = cfg.budgetGames || BUDGET_GAMES[cfg.budget] || BUDGET_GAMES.standard; // budgetGames, valGames and swapFreshGames are for the counter test
     const starId = cfg.starIndex != null && cfg.starIndex >= 0 ? Core.speciesId(team0[cfg.starIndex]) : null;
     const starSpecies = cfg.starIndex != null && cfg.starIndex >= 0 && team0[cfg.starIndex] ? [team0[cfg.starIndex].species] : [];
     let inc = Core.clone(ctx.resume ? ctx.resume.inc : team0);
@@ -221,14 +257,15 @@
     const phaseLog = [];
     const seedBase = cfg.seed || 77000;
     const t0 = Date.now(); pool.beginRun();
-    const valGames = field.length * 16 * 2;
+    const VG = cfg.valGames || 16, swapG = cfg.swapFreshGames || SWAP_FRESH_GAMES;
+    const valGames = field.length * VG * 2;
     const totalPlanned = budgetGames + valGames;
     let done = 0;
     const onRes = (r) => { done += r.n; spent += r.n; report('search'); };
     const report = (stage) => {
       if (!ctx.onProgress) return;
       const gps = pool.lastGps(); const remaining = Math.max(0, totalPlanned - spent);
-      ctx.onProgress({ stage, gen, spent, totalGames: totalPlanned, gps, eta: PoolKit.etaRange(remaining, gps, pool.meter.games > 40), elapsed: (Date.now() - t0) / 1000, accepted, tried: tried.length, incumbent: inc });
+      ctx.onProgress({ stage, gen, spent, totalGames: Math.max(totalPlanned, spent), gps, eta: PoolKit.etaRange(remaining, gps, pool.meter.games > 40), elapsed: (Date.now() - t0) / 1000, accepted, tried: tried.length, incumbent: inc });
     };
     const keepSig = new Set(); tried.forEach(x => keepSig.add(x.sig));
     keepSig.add(sig(inc));
@@ -254,7 +291,11 @@
         const cap = want[k] != null ? want[k] : 3;
         if (!cap) continue;
         const arr = byKind[k].slice().sort(() => rng() - 0.5);
-        cands.push(...arr.slice(0, cap));
+        if (k === 'mon' && cfg.allowSwapAny) {
+          // half from the top-team library, half from the wider pool, so wide swaps are not crowded out
+          const wide = arr.filter(n => n.wide), lib = arr.filter(n => !n.wide);
+          cands.push(...lib.slice(0, 3), ...wide.slice(0, 3));
+        } else cands.push(...arr.slice(0, cap));
       }
       if (!cands.length) cands = all.slice().sort(() => rng() - 0.5).slice(0, 12);
       cands = cands.filter(n => { const p = Core.validate(n.team); return !p.length; });
@@ -276,7 +317,7 @@
       const all25 = field.map((_, j) => j); const seed2 = seedBase + gen * 100000 + 50000;
       report('confirm');
       const cs = await scoreTeams(pool, [inc].concat(top.map(t => t.c.team)), all25, field, W, 6, seed2, starId, onRes);
-      let bestI = -1, bestD = 0, bestZ = 0;
+      const entries = [];
       top.forEach((t, i) => {
         const d = all25.map((_, k) => cs[i + 1][k] - cs[0][k]);
         const diff = wmean(d, all25, W);
@@ -285,12 +326,26 @@
         const se = Math.sqrt(vv) + 1e-9;
         const z = diff / se;
         const verdict = Math.abs(diff) <= Math.max(tieMargin, 1.0 * se) ? 'too-close' : (diff > 0 ? 'better' : 'worse');
-        tried.push({ sig: sig(t.c.team), desc: t.c.desc, kind: t.c.kind, phase: phase.id, screen: t.s - incS, confirmed: diff, z, verdict });
-        if (diff > bestD) { bestD = diff; bestI = i; bestZ = z; }
+        const entry = { sig: sig(t.c.team), desc: t.c.desc, kind: t.c.kind, phase: phase.id, screen: t.s - incS, confirmed: diff, z, verdict, d: diff };
+        entries.push(entry); tried.push(entry);
       });
-      if (bestI >= 0 && bestD >= Math.max(tieMargin, 0.03) && bestZ >= 1.0) {
-        inc = Core.clone(top[bestI].c.team);
-        accepted.push({ gen, phase: phase.id, desc: top[bestI].c.desc, kind: top[bestI].c.kind, diff: bestD, z: bestZ });
+      // candidates that clear the confirm gate, best first; a Pokémon swap must also pass a fresh-games test
+      const gate = Math.max(tieMargin, 0.03);
+      const passing = top.map((t, i) => ({ t, i, e: entries[i] })).filter(x => x.e.d >= gate && x.e.z >= 1.0).sort((a, b) => b.e.d - a.e.d);
+      let swapChecks = 0, taken = null;
+      for (const x of passing) {
+        if (x.t.c.kind !== 'mon') { taken = { x, swap: null }; break; }
+        if (swapChecks >= MAX_SWAP_CHECKS) { x.e.verdict = 'swap-unchecked'; continue; }
+        swapChecks++; report('swap-check');
+        const fc = await freshCheck(pool, inc, x.t.c.team, field, W, swapG, seedBase + gen * 100000 + 70000, starId, onRes);
+        x.e.swapCheck = { diff: fc.diff, z: fc.z, games: fc.games };
+        if (fc.diff >= SWAP_MIN_GAIN && fc.z >= SWAP_Z) { x.e.verdict = 'better'; taken = { x, swap: fc }; break; }
+        x.e.verdict = 'swap-not-significant';
+      }
+      if (taken) {
+        const x = taken.x, sw = taken.swap;
+        inc = Core.clone(x.t.c.team);
+        accepted.push({ gen, phase: phase.id, desc: x.t.c.desc, kind: x.t.c.kind, diff: sw ? sw.diff : x.e.d, z: sw ? sw.z : x.e.z, confirmDiff: x.e.d, fresh: sw ? { games: sw.games, diff: sw.diff, z: sw.z } : null, wide: !!x.t.c.wide });
         keepSig.add(sig(inc));
       }
       if (ctx.onCheckpoint) ctx.onCheckpoint({ gen, inc, tried: tried.slice(-200), spent, accepted });
@@ -299,10 +354,10 @@
     // final validation: fresh seeds, paired, original vs evolved, both with the same pick rule
     report('validate');
     const all25 = field.map((_, j) => j);
-    const vRaw = await scoreTeamsRaw(pool, [team0, inc], all25, field, 16, seedBase + 9000000, starId, (r) => { done += r.n; spent += r.n; report('validate'); }, hasEvalStats);
+    const vRaw = await scoreTeamsRaw(pool, [team0, inc], all25, field, VG, seedBase + 9000000, starId, (r) => { done += r.n; spent += r.n; report('validate'); }, hasEvalStats);
     const a = vRaw.rates[0], b = vRaw.rates[1];
     const d = a.map((_, k) => b[k] - a[k]); const diff = wmean(d, all25, W);
-    let v = 0; all25.forEach((j, k) => { v += W[j] * W[j] * (a[k] * (1 - a[k]) + b[k] * (1 - b[k])) / 16; });
+    let v = 0; all25.forEach((j, k) => { v += W[j] * W[j] * (a[k] * (1 - a[k]) + b[k] * (1 - b[k])) / VG; });
     const se = Math.sqrt(v);
 
     let finalSummary = null, promoteCheck = null;
@@ -325,10 +380,10 @@
 
     return {
       evolved: inc, original: team0, changed: sig(inc) !== sig(team0), accepted, tried: tried.slice(-60), gens: gen, games: spent, seconds: (Date.now() - t0) / 1000,
-      validation: { origWR: wmean(a, all25, W), evoWR: wmean(b, all25, W), diff, se, z: diff / (se || 1), gamesPerSide: all25.length * 16 },
+      validation: { origWR: wmean(a, all25, W), evoWR: wmean(b, all25, W), diff, se, z: diff / (se || 1), gamesPerSide: all25.length * VG },
       finalSummary, starSpecies, promoteCheck, phaseLog,
     };
   }
 
-  globalThis.Evolve = { evolveTeam, neighbours, BUDGET_GAMES, presets };
+  globalThis.Evolve = { evolveTeam, neighbours, BUDGET_GAMES, presets, freshCheck };
 })();
