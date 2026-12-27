@@ -14,7 +14,7 @@ const { Worker, isMainThread, parentPort, workerData } = require('worker_threads
 
 const SITE = path.resolve(__dirname, '..');              // repository root: holds js/ and data/
 const WORKER_SCRIPTS = ['engine.js', 'enginepatch.js', 'bot.js', 'sim.js'];
-const MAIN_SCRIPTS = ['engine.js', 'enginepatch.js', 'bot.js', 'sim.js', 'core.js', 'db.js', 'pool.js', 'evolve-config.js', 'set-guard.js', 'eval-stats.js', 'evaluate.js', 'evolve.js', 'tournament.js'];
+const MAIN_SCRIPTS = ['engine.js', 'enginepatch.js', 'bot.js', 'sim.js', 'core.js', 'db.js', 'pool.js', 'evolve-config.js', 'set-guard.js', 'fill.js', 'eval-stats.js', 'evaluate.js', 'evolve.js', 'tournament.js'];
 
 // The browser scripts expect `globalThis`, `self`, TextEncoder, timers and crypto. Nothing else is needed.
 function newContext(files) {
@@ -132,6 +132,8 @@ async function main() {
   const starName = String(opt('star', 'INPUT_STAR', '')).trim();
   const shareIn = String(opt('share', 'INPUT_SHARE', '35')).replace('%', '').trim();
   const allowSwap = !/^(false|0|no|off)$/i.test(String(opt('allow-swap', 'INPUT_ALLOW_SWAP', 'true')).trim());
+  // with swaps on, any legal Pokémon may be tried (each swap must also pass a fresh-games test); --allow-swap-any false limits it to the top-team library
+  const allowSwapAny = allowSwap && !/^(false|0|no|off)$/i.test(String(opt('allow-swap-any', 'INPUT_ALLOW_SWAP_ANY', 'true')).trim());
   const rawField = String(opt('field', 'INPUT_FIELD', '')).trim();
   const fieldN = rawField === '' ? 0 : parseInt(rawField, 10);
   if (rawField !== '' && (!/^\d+$/.test(rawField) || !Number.isInteger(fieldN) || fieldN < 2)) die(`field must be a whole number of at least 2 (or blank for all teams), got "${rawField}".`);
@@ -184,14 +186,14 @@ async function main() {
     autoApply: false, keep,
     lock: sets.map(() => ({ item: false, ability: false, nature: false, sp: false, moves: [false, false, false, false] })),
     allow: sets.map(() => ({ item: true, moves: true, ability: true, spread: true })),
-    allowSwap, starIndex, share: sharePct / 100, budget, mode, seed,
+    allowSwap, allowSwapAny, starIndex, share: sharePct / 100, budget, mode, seed,
   };
   const field = meta.teams;
   const estGames = mode === 'tournament' ? Tournament.estimateGames(budget, field.length).total : ((Evolve.BUDGET_GAMES && Evolve.BUDGET_GAMES[budget]) || 16000);
   const original = Core.exportTeam(sets);
   console.log(`Team: ${sets.map(s => s.species).join(', ')}`);
   if (filled.changes.length) console.log('Filled from the meta: ' + filled.changes.join('; '));
-  console.log(`Mode ${mode}, depth ${budget}, star ${starIndex >= 0 ? sets[starIndex].species : 'none'}, min share ${sharePct}%, swaps ${allowSwap ? 'allowed' : 'off'}, field ${field.length} teams, ${threads} threads`);
+  console.log(`Mode ${mode}, depth ${budget}, star ${starIndex >= 0 ? sets[starIndex].species : 'none'}, min share ${sharePct}%, swaps ${allowSwap ? (allowSwapAny ? 'allowed, any legal Pokémon' : 'allowed, top-team Pokémon only') : 'off'}, field ${field.length} teams, ${threads} threads`);
   console.log(`About ${estGames.toLocaleString('en-US')} games planned. Time limit ${deadlineMin} min.`);
 
   // 5. run
