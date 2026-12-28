@@ -1,21 +1,41 @@
-Virizion @ Life Orb
-Ability: Justified
+Greninja @ Greninjite
+Ability: Protean
 Level: 50
-EVs: 2 HP / 32 Atk / 32 Spe
-Jolly Nature
-- Sacred Sword
-- Leaf Blade
+EVs: 2 HP / 32 SpA / 32 Spe
+Timid Nature
+- Surf
+- Dark Pulse
+- Ice Beam
 - Protect
-- Zen Headbutt
 
-Maushold @ Wide Lens
-Ability: Technician
+Incineroar @ Sitrus Berry
+Ability: Intimidate
 Level: 50
-EVs: 2 HP / 32 Atk / 32 Spe
-Jolly Nature
-- Follow Me
-- Beat Up
-- Population Bomb
+EVs: 32 HP / 2 Atk / 16 Def / 16 SpD
+Careful Nature
+- Fake Out
+- Flare Blitz
+- Darkest Lariat
+- Parting Shot
+
+Whimsicott @ Focus Sash
+Ability: Prankster
+Level: 50
+EVs: 32 HP / 2 Def / 32 Spe
+Timid Nature
+- Tailwind
+- Moonblast
+- Encore
+- Protect
+
+Heatran @ Shuca Berry
+Ability: Flash Fire
+Level: 50
+EVs: 32 HP / 32 SpA / 2 SpD
+Modest Nature
+- Heat Wave
+- Earth Power
+- Flash Cannon
 - Protect
 
 Rillaboom @ Assault Vest
@@ -23,37 +43,17 @@ Ability: Grassy Surge
 Level: 50
 EVs: 32 HP / 32 Atk / 2 Def
 Adamant Nature
-- Fake Out
 - Grassy Glide
 - Wood Hammer
 - High Horsepower
+- U-turn
 
-Salamence @ Salamencite
-Ability: Intimidate
+Kingambit @ Leftovers
+Ability: Defiant
 Level: 50
-EVs: 2 HP / 32 SpA / 32 Spe
-Timid Nature
-- Hyper Voice
-- Draco Meteor
-- Tailwind
-- Protect
-
-Heatran @ Heatranite
-Ability: Flash Fire
-Level: 50
-EVs: 32 HP / 32 SpA / 2 SpD
-Modest Nature
-- Earth Power
-- Heat Wave
-- Flash Cannon
-- Protect
-
-Pelipper @ Focus Sash
-Ability: Drizzle
-Level: 50
-EVs: 32 HP / 32 SpA / 2 SpD
-Modest Nature
-- Hurricane
-- Weather Ball
-- Tailwind
+EVs: 32 HP / 32 Atk / 2 SpD
+Adamant Nature
+- Sucker Punch
+- Kowtow Cleave
+- Iron Head
 - Protect
