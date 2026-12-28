@@ -1,0 +1,178 @@
+name: Build the ratings (how well each Pokémon and pair does)
+
+# Once a week (and on demand) this builds thousands of different teams of six, plays each one against strong meta teams and against a broad
+# off-meta mix, and fits a rating for every legal Pokémon and a synergy for pairs. The result is saved as data/ratings.json on a separate
+# "ratings" branch. Nothing in the app changes until you merge that branch.
+# It plays every team with the best set known to the set library, so run "Build the set library" first when you can.
+# The teams are split across jobs that run side by side; a final job puts them together. A job that fails or runs out of time simply adds
+# nothing. Last week's ratings are the starting point, so the file keeps learning week after week. Free for public repositories.
+
+on:
+  schedule:
+    - cron: "17 7 * * 4"          # Thursdays, 07:17 UTC (a day after the set library job; not on the hour, when GitHub is busiest)
+  workflow_dispatch:
+    inputs:
+      smoke:
+        description: "Short pipeline check only (a few minutes, saved to a throwaway branch)"
+        type: boolean
+        default: false
+      slices:
+        description: "Jobs side by side (1 to 20)"
+        type: string
+        required: false
+        default: "8"
+      time_limit_min:
+        description: "Minutes each job plays (20 to 215)"
+        type: string
+        required: false
+        default: "150"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-ratings
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      slices: ${{ steps.p.outputs.slices }}
+      of: ${{ steps.p.outputs.of }}
+      smoke: ${{ steps.p.outputs.smoke }}
+      deadline: ${{ steps.p.outputs.deadline }}
+      branch: ${{ steps.p.outputs.branch }}
+      minteams: ${{ steps.p.outputs.minteams }}
+    steps:
+      - id: p
+        name: Check the settings
+        env:
+          SMOKE_IN: ${{ inputs.smoke }}
+          SLICES_IN: ${{ inputs.slices }}
+          LIMIT_IN: ${{ inputs.time_limit_min }}
+        run: |
+          smokein="${SMOKE_IN:-false}"; slices="${SLICES_IN:-8}"; limit="${LIMIT_IN:-150}"
+          for v in "$slices" "$limit"; do case "$v" in ''|*[!0-9]*) echo "::error::jobs and time limit must be whole numbers, got '$v'"; exit 1;; esac; done
+          [ "$slices" -ge 1 ] && [ "$slices" -le 20 ] || { echo "::error::jobs must be from 1 to 20"; exit 1; }
+          [ "$limit" -ge 20 ] && [ "$limit" -le 215 ] || { echo "::error::time limit must be from 20 to 215 minutes"; exit 1; }
+          smoke=0; branch=ratings; minteams=300
+          if [ "$smokein" = true ]; then smoke=1; slices=2; limit=10; branch=ratings-smoke; minteams=20; fi
+          list=$(seq -s, 0 $((slices-1)))
+          {
+            echo "slices=[$list]"; echo "of=$slices"; echo "smoke=$smoke"; echo "deadline=$limit"; echo "branch=$branch"; echo "minteams=$minteams"
+          } >> "$GITHUB_OUTPUT"
+          echo "$slices jobs, $limit minutes each, result goes to the $branch branch." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: ${{ fromJSON(needs.plan.outputs.slices) }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Choose the starting files
+        run: |
+          cp data/set-library.json /tmp/start-sets.json 2>/dev/null || echo '{"entries":{}}' > /tmp/start-sets.json
+          cp data/ratings.json /tmp/start-ratings.json 2>/dev/null || echo '{"species":{}}' > /tmp/start-ratings.json
+          if git ls-remote --exit-code --heads origin knowledge >/dev/null 2>&1; then
+            git fetch --quiet origin knowledge
+            if git show origin/knowledge:data/set-library.json > /tmp/kb-sets.json 2>/dev/null; then cp /tmp/kb-sets.json /tmp/start-sets.json; echo "Using the set library from the knowledge branch."; fi
+          fi
+          if git ls-remote --exit-code --heads origin ratings >/dev/null 2>&1; then
+            git fetch --quiet origin ratings
+            if git show origin/ratings:data/ratings.json > /tmp/rt-prev.json 2>/dev/null; then cp /tmp/rt-prev.json /tmp/start-ratings.json; echo "Starting from the ratings branch."; fi
+          fi
+      - name: Play the teams for this slice
+        env:
+          SLICE: ${{ matrix.slice }}
+          SLICES: ${{ needs.plan.outputs.of }}
+          RUNNER_SMOKE: ${{ needs.plan.outputs.smoke }}
+          DEADLINE_MIN: ${{ needs.plan.outputs.deadline }}
+          LIBRARY_FILE: /tmp/start-sets.json
+          PREV_FILE: /tmp/start-ratings.json
+          OUT_DIR: ratings-out
+        run: node scripts/build-ratings.js
+      - name: Keep this slice's result
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ratings-slice-${{ matrix.slice }}
+          path: ratings-out/slice-${{ matrix.slice }}.json
+          retention-days: 7
+          if-no-files-found: ignore
+
+  merge:
+    needs: [plan, build]
+    if: ${{ always() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Choose the starting ratings
+        run: |
+          cp data/ratings.json /tmp/start-ratings.json 2>/dev/null || echo '{"species":{}}' > /tmp/start-ratings.json
+          if git ls-remote --exit-code --heads origin ratings >/dev/null 2>&1; then
+            git fetch --quiet origin ratings
+            if git show origin/ratings:data/ratings.json > /tmp/rt-prev.json 2>/dev/null; then cp /tmp/rt-prev.json /tmp/start-ratings.json; echo "Starting from the ratings branch."; fi
+          fi
+      - name: Collect the slices
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p parts
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'ratings-slice-*' --dir parts || echo "No slice results could be downloaded."
+          find parts -name 'slice-*.json' | sort
+      - name: Put the slices together
+        env:
+          PREV_FILE: /tmp/start-ratings.json
+          PARTS_DIR: parts
+          OUT_DIR: ratings-final
+          SLICES: ${{ needs.plan.outputs.of }}
+          MIN_TEAMS: ${{ needs.plan.outputs.minteams }}
+        run: node scripts/merge-ratings.js
+      - name: Keep the combined result
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ratings
+          path: ratings-final
+          retention-days: 30
+          if-no-files-found: ignore
+      - name: Save to the ratings branch
+        if: ${{ hashFiles('ratings-final/ratings.json') != '' }}
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          PUBLISH_BRANCH: ${{ needs.plan.outputs.branch }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$PUBLISH_BRANCH" "origin/$DEFAULT_BRANCH"
+          cp ratings-final/ratings.json data/ratings.json
+          git add data/ratings.json
+          if git diff --cached --quiet; then echo "Nothing changed compared with $DEFAULT_BRANCH."; exit 0; fi
+          git commit -m "Ratings: updated by the weekly job"
+          git push --force origin "$PUBLISH_BRANCH"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Saved to the \`$PUBLISH_BRANCH\` branch. To use it, open a pull request from \`$PUBLISH_BRANCH\` into \`$DEFAULT_BRANCH\` and merge it: https://github.com/$GITHUB_REPOSITORY/compare/$DEFAULT_BRANCH...$PUBLISH_BRANCH" >> "$GITHUB_STEP_SUMMARY"
