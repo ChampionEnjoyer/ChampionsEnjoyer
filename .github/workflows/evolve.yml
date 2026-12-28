@@ -7,41 +7,46 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "evolve = search for small improvements; tournament = broader elimination search; sweep = try every legal Pokémon, item and ability in stages (hours)"
+        description: "evolve, tournament or sweep (sweep tries every legal Pokémon, item and ability; takes hours)"
         type: choice
         options: [evolve, tournament, sweep]
         default: evolve
       budget:
-        description: "Depth. evolve and sweep: quick, standard, thorough. tournament: sprint, focused, rigorous. It must match the mode. A standard sweep takes about 1 to 2 hours, a thorough one about 4 to 5."
+        description: "Depth. evolve and sweep: quick, standard, thorough. tournament: sprint, focused, rigorous. Must match the mode."
         type: choice
         options: [quick, standard, thorough, sprint, focused, rigorous]
         default: standard
       star:
-        description: "Star Pokémon that must stay on the team and be picked often (species name, blank for none)"
+        description: "Star Pokémon: stays on the team and is picked often (blank for none)"
+        type: string
+        required: false
+        default: ""
+      keep:
+        description: "Also keep these Pokémon, comma separated (blank for none). Their items, abilities and moves can still change."
         type: string
         required: false
         default: ""
       share:
-        description: "Minimum share of games the star is picked in, in percent (10 to 100)"
+        description: "Minimum share of games the star is picked, in percent (10 to 100)"
         type: string
         required: false
         default: "35"
       allow_swap:
-        description: "Allow the search to swap a Pokémon for a different one"
+        description: "Allow swapping a Pokémon for a different one"
         type: boolean
         default: true
       field:
-        description: "Optional: play against only the top N meta teams (blank = all). Useful for a quick test of the workflow."
+        description: "Play only the top N meta teams (blank = all)"
         type: string
         required: false
         default: ""
       sweep_width:
-        description: "Sweep only: how many Pokémon to try per slot. all = every legal Pokémon; a number such as 60 = only the 60 best fits (faster)."
+        description: "Sweep only: Pokémon tried per slot (all, or a number such as 60)"
         type: string
         required: false
         default: "all"
       time_limit_min:
-        description: "Time limit in minutes. The run stops itself and saves what it has. Use 110 for evolve or tournament, up to 345 for a thorough sweep (GitHub allows 6 hours)."
+        description: "Time limit in minutes (up to 345). The run stops itself and saves what it has."
         type: string
         required: false
         default: "110"
@@ -71,6 +76,7 @@ jobs:
           INPUT_MODE: ${{ inputs.mode }}
           INPUT_BUDGET: ${{ inputs.budget }}
           INPUT_STAR: ${{ inputs.star }}
+          INPUT_KEEP: ${{ inputs.keep }}
           INPUT_SHARE: ${{ inputs.share }}
           INPUT_ALLOW_SWAP: ${{ inputs.allow_swap }}
           INPUT_FIELD: ${{ inputs.field }}
