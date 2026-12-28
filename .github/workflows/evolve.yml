@@ -7,12 +7,12 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "evolve, tournament or sweep (sweep tries every legal Pokémon, item and ability; takes hours)"
+        description: "evolve, tournament, sweep, or full (full = sweep, then polish moves and Stat Points; takes hours)"
         type: choice
-        options: [evolve, tournament, sweep]
+        options: [evolve, tournament, sweep, full]
         default: evolve
       budget:
-        description: "Depth. evolve and sweep: quick, standard, thorough. tournament: sprint, focused, rigorous. Must match the mode."
+        description: "Depth. evolve, sweep and full: quick, standard, thorough. tournament: sprint, focused, rigorous. Must match the mode."
         type: choice
         options: [quick, standard, thorough, sprint, focused, rigorous]
         default: standard
@@ -22,7 +22,7 @@ on:
         required: false
         default: ""
       keep:
-        description: "Also keep these Pokémon, comma separated (blank for none). Their items, abilities and moves can still change."
+        description: "Also keep these Pokémon, comma separated (blank for none). Add :item, :ability, :moves, :spread or :set to freeze that part, e.g. Greninja:item"
         type: string
         required: false
         default: ""
@@ -41,12 +41,12 @@ on:
         required: false
         default: ""
       sweep_width:
-        description: "Sweep only: Pokémon tried per slot (all, or a number such as 60)"
+        description: "Sweep and full: Pokémon tried per slot (all, or a number such as 60)"
         type: string
         required: false
         default: "all"
       time_limit_min:
-        description: "Time limit in minutes (up to 345). The run stops itself and saves what it has."
+        description: "Time limit in minutes (up to 345). full: use 240 for standard, 345 for thorough. The run stops itself and saves what it has."
         type: string
         required: false
         default: "110"
