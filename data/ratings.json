@@ -1,0 +1,5 @@
+{"version":0,"updated":null,"format":"gen9championsvgc2026regmd","note":"How well each Pokémon does on a team of six and how well pairs work together, filled in by the weekly \"Build the ratings\" job. Empty until its first run is merged. Delete this file to start over.","units":"fractions of a win rate: 0.021 means +2.1 percentage points. Pair entries are [top, off, evidence].","pokemon":0,"pairsStored":0,"teams":0,"totalTeams":0,"games":0,"totalGames":0,"fit":null,
+"species":{
+},
+"pairs":{
+}}
