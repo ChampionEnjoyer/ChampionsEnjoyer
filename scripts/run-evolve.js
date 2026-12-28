@@ -4,10 +4,10 @@
 // worker threads, so the numbers come from exactly the same code as the website. No app file is modified.
 //
 //   node scripts/run-evolve.js [--input evolve-input.txt] [--mode evolve|tournament|sweep] [--budget standard]
-//        [--star "Virizion"] [--share 35] [--allow-swap true|false] [--field N] [--threads N]
+//        [--star "Virizion"] [--keep "Greninja, Incineroar"] [--share 35] [--allow-swap true|false] [--field N] [--threads N]
 //        [--deadline-min 110] [--out evolve-out] [--seed N] [--sweep-width all|N] [--smoke]
 // Every option can also come from an environment variable (INPUT_MODE, INPUT_BUDGET, INPUT_STAR, INPUT_SHARE,
-// INPUT_ALLOW_SWAP, INPUT_FIELD, INPUT_SEED), which is how the workflow passes the manual inputs safely.
+// INPUT_ALLOW_SWAP, INPUT_FIELD, INPUT_SEED, INPUT_KEEP), which is how the workflow passes the manual inputs safely.
 'use strict';
 const fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto');
 const { SITE, newContext, NodePool, opt, flag, pct, fmtDur, die, isMainThread, MAIN_SCRIPTS } = require('./node-pool');
@@ -22,6 +22,8 @@ async function main() {
   const budget = String(opt('budget', 'INPUT_BUDGET', 'standard')).toLowerCase();
   let mode = String(opt('mode', 'INPUT_MODE', '')).toLowerCase();
   const starName = String(opt('star', 'INPUT_STAR', '')).trim();
+  // Pokémon that must stay on the team (their items, abilities and moves may still be tuned): a comma-separated list; the star is always kept
+  const keepNames = String(opt('keep', 'INPUT_KEEP', '')).replace(/[\r\n]/g, ' ').slice(0, 300).split(',').map(x => x.trim()).filter(Boolean);
   const shareIn = String(opt('share', 'INPUT_SHARE', '35')).replace('%', '').trim();
   const allowSwap = !/^(false|0|no|off)$/i.test(String(opt('allow-swap', 'INPUT_ALLOW_SWAP', 'true')).trim());
   // with swaps on, any legal Pokémon may be tried (each swap must also pass a fresh-games test); --allow-swap-any false limits it to the top-team library
@@ -78,6 +80,12 @@ async function main() {
 
   // 4. the cfg object, in the shape js/ui-evolve.js builds at "wiz-start"
   const keep = sets.map(() => false); if (starIndex >= 0) keep[starIndex] = true;
+  for (const nm of keepNames) {
+    const id = Core.toId(nm); if (!id) die(`"${nm}" in the keep list is not a valid species name.`);
+    let k = sets.findIndex(s => Core.toId(s.species) === id); if (k < 0) k = sets.findIndex(s => Core.toId(s.species).startsWith(id));
+    if (k < 0) die(`"${nm}" in the keep list is not on the team (${sets.map(s => s.species).join(', ')}).`);
+    keep[k] = true;
+  }
   const cfg = {
     autoApply: false, keep,
     lock: sets.map(() => ({ item: false, ability: false, nature: false, sp: false, moves: [false, false, false, false] })),
@@ -89,7 +97,8 @@ async function main() {
   const original = Core.exportTeam(sets);
   console.log(`Team: ${sets.map(s => s.species).join(', ')}`);
   if (filled.changes.length) console.log('Filled from the meta: ' + filled.changes.join('; '));
-  console.log(`Mode ${mode}, depth ${budget}, star ${starIndex >= 0 ? sets[starIndex].species : 'none'}, min share ${sharePct}%, swaps ${allowSwap ? (allowSwapAny ? 'allowed, any legal Pokémon' : 'allowed, top-team Pokémon only') : 'off'}, field ${field.length} teams, ${threads} threads`);
+  const keptNames = sets.filter((_, i) => keep[i]).map(s => s.species);
+  console.log(`Mode ${mode}, depth ${budget}, star ${starIndex >= 0 ? sets[starIndex].species : 'none'}, kept ${keptNames.length ? keptNames.join(', ') : 'none'}, min share ${sharePct}%, swaps ${allowSwap ? (allowSwapAny ? 'allowed, any legal Pokémon' : 'allowed, top-team Pokémon only') : 'off'}, field ${field.length} teams, ${threads} threads`);
   console.log(`About ${estGames.toLocaleString('en-US')} games planned. Time limit ${deadlineMin} min.`);
 
   // 5. run
@@ -121,7 +130,7 @@ async function main() {
   const accepted = out ? (out.accepted || []) : ((checkpoint && checkpoint.accepted) || []);
   const result = {
     status: out ? 'done' : (partial ? 'time-limit-partial' : 'time-limit-nothing'),
-    settings: { mode, budget, star: starIndex >= 0 ? sets[starIndex].species : null, minShare: sharePct, allowSwap, fieldTeams: field.length, threads, seed, deadlineMin, sweepWidth: mode === 'sweep' ? (sweepWidth || 'all') : undefined },
+    settings: { mode, budget, star: starIndex >= 0 ? sets[starIndex].species : null, keep: keptNames, minShare: sharePct, allowSwap, fieldTeams: field.length, threads, seed, deadlineMin, sweepWidth: mode === 'sweep' ? (sweepWidth || 'all') : undefined },
     filledFromMeta: filled.changes, games, elapsedSeconds: Math.round(elapsed), gamesPerSecond: Math.round(games / Math.max(1, elapsed) * 10) / 10,
     changed: out ? out.changed : !!partial && Core.exportTeam(partial) !== original,
     validation: v, accepted, originalSets: sets, evolvedSets, offMeta: out && out.offMeta || null, h2hVsOriginal: out && out.h2hVsOriginal || null,
@@ -139,7 +148,7 @@ async function main() {
   else if (result.status === 'time-limit-partial') L.push(`**Stopped at the ${deadlineMin}-minute limit.** Below is the best team found so far. It has NOT been checked against the original on unseen games, so treat it as a candidate only.`);
   else L.push(`**Stopped at the ${deadlineMin}-minute limit before the first round finished.** Try a shallower depth, a smaller field, or more time.`);
   L.push('', '## Settings', '', '| Setting | Value |', '|---|---|',
-    `| Mode | ${mode} |`, `| Depth | ${budget} |`, `| Star Pokémon | ${result.settings.star || 'none'} |`, `| Minimum share of games for the star | ${sharePct}% |`,
+    `| Mode | ${mode} |`, `| Depth | ${budget} |`, `| Star Pokémon | ${result.settings.star || 'none'} |`, `| Kept on the team | ${keptNames.length ? keptNames.join(', ') : 'none'} |`, `| Minimum share of games for the star | ${sharePct}% |`,
     `| Swapping Pokémon allowed | ${allowSwap ? 'yes' : 'no'} |`, `| Teams played against | ${field.length} |`, `| Seed | ${seed} |`,
     `| Games played | ${games.toLocaleString('en-US')} (planned about ${estGames.toLocaleString('en-US')}) |`, `| Time | ${fmtDur(elapsed)} on ${threads} threads (${result.gamesPerSecond} games/s) |`);
   if (filled.changes.length) L.push('', `Blank items and moves filled from the meta before the run: ${filled.changes.join('; ')}.`);
