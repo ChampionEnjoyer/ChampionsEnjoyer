@@ -1,6 +1,48 @@
 {
-  "version": 0,
-  "updated": null,
-  "note": "The opponent AI's tuning numbers. Empty means the hand-set defaults in js/bot.js. The weekly 'Learn the opponent AI' job proposes a new file on a separate branch; merge it to use it.",
-  "params": {}
+  "version": 1,
+  "updated": "2026-12-29T10:39:46.311Z",
+  "note": "The opponent AI's tuning numbers, found by self-play (scripts/learn-bot.js). They make the AI better at beating the older AI; that is not proof it plays more like a person. Empty 'params' means the hand-set defaults in js/bot.js.",
+  "params": {
+    "ko": 0.4995,
+    "switchCost": 0.0392,
+    "protectCost": 0.0346,
+    "recoilCost": 0.0442,
+    "tailwindMul": 0.7469,
+    "trickRoomMul": 1.1466,
+    "fakeOutMul": 1.166,
+    "redirectMul": 1.0391,
+    "statusMul": 0.9588,
+    "setupMul": 1.0318,
+    "screenValue": 0.2054,
+    "benchDef": 0.9336,
+    "benchHp": 0.332,
+    "foeBeta": 4.4582,
+    "protectFloor": 0.155,
+    "matchDef": 0.6543,
+    "fastUp": 0.1436,
+    "fastDown": -0.0405,
+    "threatW": 0.333,
+    "secondW": 0.4215,
+    "roleW": 0.5743,
+    "leadRoleW": 0.5168,
+    "leadPair": 0.3328,
+    "noMega": 0.2507
+  },
+  "history": [
+    {
+      "version": 1,
+      "date": "2026-12-29",
+      "rounds": 29,
+      "accepted": 2,
+      "games": 166680,
+      "vsPrevious": {
+        "p": 0.5333,
+        "n": 3000
+      },
+      "vsHandSet": {
+        "p": 0.5333,
+        "n": 3000
+      }
+    }
+  ]
 }
