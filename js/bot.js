@@ -38,6 +38,31 @@ const ABSORB = { flashfire: 'Fire', wellbakedbody: 'Fire', waterabsorb: 'Water',
 const PRIO_BLOCK_ABIL = new Set(['armortail', 'queenlymajesty', 'dazzling']);
 const SETUP_OFF = ['atk', 'spa'];
 
+// Extra game knowledge (opts.knowledge: 2 = everything, the default; 1 = only the first set below; 0 = the bot exactly as it played before any of this, for comparing).
+// LEVEL 1
+//   Disguise: the first hit on an intact Mimikyu only pops the disguise (it then costs 1/8 of its HP); Mold Breaker ignores it
+//   status moves: not wasted on Good as Gold / Magic Bounce / status-immune targets, Prankster vs Dark types;
+//     burn valued by how physical the target is, paralysis by whether the target is faster than the bot's side
+//   secondary stat drops (Icy Wind, Snarl, Electroweb ...), and Intimidate when a Pokémon switches in, are worth a little
+// LEVEL 2 (needs knowledge 2)
+//   Substitute (blocks hits and status moves until broken), Counter / Mirror Coat / Metal Burst / Comeuppance (they send back what the user took),
+//   Destiny Bond (whoever knocks the user out goes down too), Perish Song (a Pokémon on its last count should switch out)
+//   weather and terrain (moves and the abilities that set them), entry hazards, stat-lowering and ally-boosting status moves, confusion, Leech Seed, Yawn,
+//   recovery that depends on weather or on the bench (Synthesis, Rest, Wish, Pain Split, Heal Pulse), Roar and Whirlwind, Trick, Skill Swap and the other ability moves
+const KNOWLEDGE_DEFAULT = 2;
+function know(ctx) { const v = ctx && ctx.opts && ctx.opts.knowledge; return v == null ? KNOWLEDGE_DEFAULT : v; }
+const IGNORE_ABILITY = new Set(['moldbreaker', 'teravolt', 'turboblaze']);
+const STATUS_WALL = new Set(['goodasgold', 'magicbounce']);       // status moves aimed at these do nothing useful
+const COND_WALL = new Set(['purifyingsalt', 'comatose']);          // these cannot be given a status condition
+const STATUS_LIKES = new Set(['guts', 'quickfeet', 'marvelscale', 'poisonheal', 'magicguard', 'flareboost', 'toxicboost']);
+const NO_SLEEP = new Set(['insomnia', 'vitalspirit', 'sweetveil']);   // (this format has no Sleep Clause, so a second sleeper is allowed)
+const NO_BURN = new Set(['waterveil', 'waterbubble', 'flashfire', 'wellbakedbody']);
+const NO_PSN = new Set(['immunity', 'pastelveil']);
+const NO_INTIMIDATE = new Set(['clearbody', 'whitesmoke', 'fullmetalbody', 'innerfocus', 'oblivious', 'owntempo', 'scrappy', 'guarddog', 'hypercutter', 'mirrorarmor']);
+const NO_DROP = new Set(['clearbody', 'whitesmoke', 'fullmetalbody', 'shielddust', 'mirrorarmor']);
+// an intact Disguise on this Pokémon (a real or scratch Pokémon)
+function disguiseIntact(mon) { return !!mon && mon.ability === 'disguise' && mon.species && mon.species.id === 'mimikyu'; }
+
 function clamp(x, lo, hi) { return Math.max(lo, Math.min(hi, x)); }
 function monValue(mon) {
   const bs = mon.species.baseStats;
@@ -86,6 +111,11 @@ class Ctx {
     const mv = sc.dex.getActiveMove(id);
     mv.willCrit = false;
     let per = 0;
+    // Choice items (and anything else that locks a move) need a "current move" while the calculation runs. Without one the engine throws, the
+    // catch below turned it into "0 damage", and a Choice Band/Specs/Scarf holder looked harmless on the turn it came in.
+    const K = know(this), hadLock = !!(a.volatiles && a.volatiles['choicelock']);
+    const save = K ? [sc.activeMove, sc.activePokemon, sc.activeTarget] : null;
+    if (K) { sc.activeMove = mv; sc.activePokemon = a; sc.activeTarget = d; }
     try {
       sc.singleEvent('ModifyType', mv, null, a, d, mv, mv);
       sc.runEvent('ModifyType', a, d, mv, mv);
@@ -97,6 +127,10 @@ class Ctx {
       d.hp = hp; if (d.item !== item) d.item = item;
       per = (typeof v === 'number') ? v : 0;
     } catch (e) { per = 0; }
+    if (K) {
+      [sc.activeMove, sc.activePokemon, sc.activeTarget] = save;
+      if (!hadLock && a.volatiles && a.volatiles['choicelock']) delete a.volatiles['choicelock']; // the calculation must not leave the scratch Pokémon locked into a move
+    }
     if (!per) return { per: 0, hits: 1, acc: 1, type: mv.type, mv };
     if (ABSORB[d.ability] === mv.type) return { per: 0, hits: 1, acc: 1, type: mv.type, mv };
     // accuracy
@@ -194,11 +228,15 @@ function enumMoves(ctx, sideIdx, slot, reqActive) {
       }
       if (mvd.target === 'adjacentAlly') locs.push(-(1 - slot) - 1);
       else for (let s = 0; s < 2; s++) if (alive(ctx.real.sides[foeIdx].active[s])) locs.push(s + 1);
+      if (know(ctx) >= 2 && m.id === 'healpulse' && alive(ctx.real.sides[sideIdx].active[1 - slot])) locs.push(-(1 - slot) - 1);
       for (const tloc of locs) {
         const tu = targetUnits(ctx, sideIdx, slot, mvd, tloc);
         if (!tu) continue;
         out.push(Object.assign({}, base, { tloc, targets: tu, single: true, spread: false }));
       }
+    } else if (know(ctx) >= 2 && COUNTER_IDS.has(m.id)) {
+      // Counter, Mirror Coat, Metal Burst and Comeuppance pick their own target: the Pokémon that hit the user
+      out.push(Object.assign({}, base, { kind: 'counter', tloc: null, targets: [], single: false, spread: false }));
     } else {
       const tu = targetUnits(ctx, sideIdx, slot, mvd, 0);
       if (!tu) continue;
@@ -221,7 +259,13 @@ function baseUnits(ctx) {
 function newUnit(ctx, mon) {
   const sm = ctx.mon(mon);
   return { mon, hp: mon.hp, maxhp: mon.maxhp, alive: 1, prot: 0, flinch: 0, dealt: 0, acted: false, hh: 0,
-    spd: ctx.speed(mon), val: monValue(mon), sash: (mon.item === 'focussash' || mon.ability === 'sturdy') && mon.hp >= mon.maxhp, abil: sm.ability, item: sm.item };
+    spd: ctx.speed(mon), val: monValue(mon), sash: (mon.item === 'focussash' || mon.ability === 'sturdy') && mon.hp >= mon.maxhp, abil: sm.ability, item: sm.item,
+    disg: know(ctx) && disguiseIntact(sm) ? 1 : 0,
+    // level 2: Substitute (its HP left, and the chance it is still up), Destiny Bond, a Perish Song count of 1, and what the Pokémon has been hit for so far this turn (for Counter and the like)
+    sub: know(ctx) >= 2 && sm.volatiles && sm.volatiles.substitute ? (sm.volatiles.substitute.hp || 0) : 0, subP: know(ctx) >= 2 && sm.volatiles && sm.volatiles.substitute ? 1 : 0,
+    bond: know(ctx) >= 2 && sm.volatiles && sm.volatiles.destinybond ? 1 : 0,
+    perish1: know(ctx) >= 2 && sm.volatiles && sm.volatiles.perishsong && sm.volatiles.perishsong.duration <= 1 ? 1 : 0,
+    physIn: 0, specIn: 0, anyIn: 0, physFrom: -1, specFrom: -1, anyFrom: -1 };
 }
 
 function fasterFrac(ctx, sideIdx, mult) {
@@ -239,11 +283,243 @@ function fasterFrac(ctx, sideIdx, mult) {
 const DEFAULT_SUPPORT = 2;
 function supportLevel(ctx) { const v = ctx && ctx.opts && ctx.opts.support; return v == null ? DEFAULT_SUPPORT : v; }
 
+// ---------- knowledge level 2: tables and helpers ----------
+const COUNTER_IDS = new Set(['counter', 'mirrorcoat', 'metalburst', 'comeuppance']);
+// weather / terrain: [kind, id]
+const FIELD_MOVES = { raindance: ['w', 'raindance'], sunnyday: ['w', 'sunnyday'], sandstorm: ['w', 'sandstorm'], snowscape: ['w', 'snowscape'],
+  grassyterrain: ['t', 'grassyterrain'], electricterrain: ['t', 'electricterrain'], psychicterrain: ['t', 'psychicterrain'], mistyterrain: ['t', 'mistyterrain'] };
+const ABILITY_FIELD = { drought: ['w', 'sunnyday'], orichalcumpulse: ['w', 'sunnyday'], drizzle: ['w', 'raindance'], sandstream: ['w', 'sandstorm'], snowwarning: ['w', 'snowscape'],
+  electricsurge: ['t', 'electricterrain'], hadronengine: ['t', 'electricterrain'], grassysurge: ['t', 'grassyterrain'], psychicsurge: ['t', 'psychicterrain'], mistysurge: ['t', 'mistyterrain'] };
+// roughly how much a Pokémon gains from having this ability (used to judge Skill Swap, Gastro Acid, Role Play and the like)
+const ABILITY_SCORE = { hugepower: 0.9, purepower: 0.9, speedboost: 0.6, intimidate: 0.55, prankster: 0.6, magicbounce: 0.6, goodasgold: 0.5, regenerator: 0.5,
+  multiscale: 0.45, adaptability: 0.4, protean: 0.4, libero: 0.4, sheerforce: 0.3, moldbreaker: 0.3, technician: 0.3, unaware: 0.3, fluffy: 0.3, thickfat: 0.25, levitate: 0.25,
+  lightningrod: 0.3, stormdrain: 0.3, defiant: 0.3, competitive: 0.3, drought: 0.35, drizzle: 0.35, sandstream: 0.3, snowwarning: 0.3, electricsurge: 0.3, grassysurge: 0.3, psychicsurge: 0.3,
+  mistysurge: 0.2, orichalcumpulse: 0.4, hadronengine: 0.4, sapsipper: 0.2, voltabsorb: 0.2, waterabsorb: 0.2, flashfire: 0.15, intrepidsword: 0.2, dauntlessshield: 0.2, guts: 0.3,
+  toughclaws: 0.3, strongjaw: 0.3, galewings: 0.3, parentalbond: 0.5, supremeoverlord: 0.4, beadsofruin: 0.4, swordofruin: 0.4, tabletsofruin: 0.4, vesselofruin: 0.4, disguise: 0.35,
+  truant: -0.8, slowstart: -0.6, defeatist: -0.5, klutz: -0.4, stall: -0.3, normalize: -0.2, comatose: 0.1 };
+// item values for Trick / Switcheroo: >0 helps the holder, <0 hurts
+function itemScore(item, holder) {
+  if (!item) return 0;
+  const sm = holder && holder.moveSlots ? holder.moveSlots : [];
+  let status = 0; for (const m of sm) { if (m.id === 'protect' || m.id === 'detect') status++; }
+  if (item.startsWith('choice')) return status ? -0.1 : 0.2;
+  const T = { lifeorb: 0.2, leftovers: 0.12, sitrusberry: 0.1, focussash: 0.15, assaultvest: 0.15, safetygoggles: 0.08, rockyhelmet: 0.06, lumberry: 0.1, covertcloak: 0.08, clearamulet: 0.08,
+    flameorb: -0.2, toxicorb: -0.2, stickybarb: -0.25, ironball: -0.12, laggingtail: -0.2, blacksludge: holder && holder.hasType && holder.hasType('Poison') ? 0.12 : -0.2, widelens: 0.02, scopelens: 0.02 };
+  return T[item] != null ? T[item] : 0.03;
+}
+// Stealth Rock, Spikes, Toxic Spikes and Sticky Web hurt (or slow) a Pokémon that switches in on the side that has them
+function hazardCost(ctx, sideIdx, sm) {
+  const sc = ctx.real.sides[sideIdx].sideConditions; if (!sc) return 0;
+  if (sm.item === 'heavydutyboots') return 0;
+  let c = 0;
+  try {
+    if (sc.stealthrock && sm.ability !== 'magicguard') { let m = 1; for (const t of sm.getTypes()) m *= Math.pow(2, ctx.sc.dex.getEffectiveness('Rock', t)); c += 0.125 * m; }
+    const grounded = sm.isGrounded();
+    if (grounded) {
+      if (sc.spikes && sm.ability !== 'magicguard') c += [0, 0.125, 0.1667, 0.25][Math.min(3, sc.spikes.layers || 1)];
+      if (sc.toxicspikes && !sm.hasType('Poison') && !sm.hasType('Steel')) c += 0.1 * (sc.toxicspikes.layers || 1);
+      if (sc.stickyweb) c += 0.08;
+    }
+  } catch (e) { return 0; }
+  return c;
+}
+// How much better the board gets for `sideIdx` if this weather or terrain is on: the change in the best damage each Pokémon can do, the speed order, and the chip damage.
+// It asks the real damage calculator, so Swift Swim, Thunder in rain, Grassy Terrain, Solar Beam and the rest are counted without being listed.
+function fieldSwing(ctx, sideIdx, eff) {
+  const isW = eff[0] === 'w', name = eff[1], f = ctx.sc.field;
+  if (isW ? f.weather === name : f.terrain === name) return 0;
+  if (!ctx.swingMemo) ctx.swingMemo = new Map();
+  const key = sideIdx + name; if (ctx.swingMemo.has(key)) return ctx.swingMemo.get(key);
+  const sides = ctx.real.sides;
+  const score = () => {
+    let mine = 0, theirs = 0, fast = 0, np = 0, chip = 0, heal = 0;
+    for (let s = 0; s < 2; s++) for (const att of sides[s].active) {
+      if (!alive(att)) continue;
+      const am = ctx.mon(att); let tot = 0, n = 0;
+      for (const def of sides[1 - s].active) {
+        if (!alive(def)) continue; let best = 0;
+        for (const ms of am.moveSlots) { const d = ctx._dmg(att, ms.id, def, false); if (d) best = Math.max(best, Math.min(1, d.per * d.hits * d.acc / def.maxhp)); }
+        tot += best; n++;
+      }
+      if (n) { if (s === sideIdx) mine += tot / n; else theirs += tot / n; }
+      const sm = ctx.mon(att); const sgn = s === sideIdx ? -1 : 1;     // sandstorm chip on my side counts against me, on their side for me
+      try {
+        if (f.isWeather && f.isWeather('sandstorm') && !sm.hasType('Rock') && !sm.hasType('Ground') && !sm.hasType('Steel') && !['sandveil', 'sandrush', 'sandforce', 'overcoat', 'magicguard'].includes(sm.ability)) chip += sgn * 0.0625;
+        if (f.isTerrain && f.isTerrain('grassyterrain') && sm.isGrounded()) heal += (s === sideIdx ? 1 : -1) * 0.0625;
+      } catch (e) { /* ignore */ }
+    }
+    for (const a of sides[sideIdx].active) for (const b of sides[1 - sideIdx].active) if (alive(a) && alive(b)) {
+      np++; const sa = ctx.mon(a).getActionSpeed(), sb = ctx.mon(b).getActionSpeed(); fast += sa > sb ? 1 : sa === sb ? 0.5 : 0;
+    }
+    return { mine, theirs, fast: np ? fast / np : 0.5, chip, heal };
+  };
+  const save = [f.weather, f.weatherState, f.terrain, f.terrainState];
+  let swing = 0;
+  try {
+    const before = score();
+    if (isW) { f.weather = name; f.weatherState = { id: name, duration: 5 }; } else { f.terrain = name; f.terrainState = { id: name, duration: 5 }; }
+    const after = score();
+    swing = (after.mine - before.mine) - (after.theirs - before.theirs) + 0.3 * (after.fast - before.fast) + (after.chip - before.chip) + (after.heal - before.heal);
+  } catch (e) { swing = 0; }
+  [f.weather, f.weatherState, f.terrain, f.terrainState] = save;
+  ctx.swingMemo.set(key, swing);
+  return swing;
+}
+// Worth to `sideIdx` of lowering these stats on foe `tm` (a negative stage in `boosts` helps the user); negative when it would help the foe (Defiant, Contrary)
+function dropValue(ctx, tm, boosts, sideIdx) {
+  if (!tm || !alive(tm) || NO_DROP.has(tm.ability)) return 0;
+  const phys = tm.getStat('atk', true, true) >= tm.getStat('spa', true, true);
+  const mySide = ctx.real.sides[sideIdx]; let mp = 0, mn = 0;
+  for (const m of mySide.active) if (alive(m)) { mn++; if (m.getStat('atk', true, true) >= m.getStat('spa', true, true)) mp++; }
+  const fp = mn ? mp / mn : 0.5;
+  let v = 0, dropped = false;
+  for (const k in boosts) {
+    const st = -boosts[k]; if (st > 0) dropped = true;
+    let wgt = 0.02;
+    if (k === 'atk') wgt = phys ? 0.11 : 0.02;
+    else if (k === 'spa') wgt = phys ? 0.02 : 0.11;
+    else if (k === 'def') wgt = 0.02 + 0.05 * fp;
+    else if (k === 'spd') wgt = 0.02 + 0.05 * (1 - fp);
+    else if (k === 'spe') { let m = false; for (const a of mySide.active) if (alive(a) && tm.getStat('spe') > a.getStat('spe')) m = true; wgt = m ? 0.07 : 0.02; }
+    const cur = tm.boosts[k] || 0, room = st > 0 ? cur + 6 : 6 - cur;
+    v += wgt * (st > 0 ? Math.min(st, room) : Math.max(st, -room));
+  }
+  if (dropped && (tm.ability === 'defiant' || tm.ability === 'competitive')) v -= 0.22;
+  if (tm.ability === 'contrary') v = -v;
+  return v;
+}
+// Worth of raising these stats on one of the user's own Pokémon
+function raiseValue(am, boosts) {
+  if (!am || !alive(am)) return 0;
+  const phys = am.getStat('atk', true, true) >= am.getStat('spa', true, true);
+  let v = 0;
+  for (const k in boosts) {
+    const st = boosts[k], cur = am.boosts[k] || 0; const g = Math.max(0, Math.min(st, 6 - cur));
+    v += g * (k === 'atk' ? (phys ? 0.11 : 0.02) : k === 'spa' ? (phys ? 0.02 : 0.11) : k === 'spe' ? 0.05 : (k === 'def' || k === 'spd') ? 0.03 : 0);
+  }
+  return v;
+}
+function healthFrac(m) { return m.hp / m.maxhp; }
+
+// The worth of a move that the AI had no value for before. All numbers are small on purpose: a status move has to beat a real attack to be chosen.
+function extraValue(ctx, act, si) {
+  const mvd = act.mvd, id = mvd.id, mon = act.mon;
+  const sd = ctx.real.sides[si], fd = ctx.real.sides[1 - si], f = ctx.sc.field;
+  const foes = fd.active.filter(alive), mine = sd.active.filter(alive);
+  if (mvd.flags && mvd.flags.reflectable && foes.some(m => m.ability === 'magicbounce') && !IGNORE_ABILITY.has(mon.ability)) return 0;   // it would bounce back
+  let t = null, tFoe = false;
+  if (act.targets && act.targets.length === 1) { const ti = act.targets[0]; t = ctx.real.sides[ti >> 1].active[ti & 1]; tFoe = (ti >> 1) !== si; if (!alive(t)) t = null; }
+  const acc = mvd.accuracy === true ? 1 : (mvd.accuracy || 100) / 100;
+  const val = monValue(mon);
+  const clampV = x => clamp(x, -0.1, 0.6);
+
+  // weather and terrain
+  if (FIELD_MOVES[id]) return clamp(0.55 * fieldSwing(ctx, si, FIELD_MOVES[id]), -0.1, 0.45);
+  // entry hazards: they pay off when the foe has Pokémon still to come in
+  if (id === 'stealthrock' || id === 'spikes' || id === 'toxicspikes' || id === 'stickyweb') {
+    const nb = benchMons(fd).length; const c = fd.sideConditions[id];
+    if (!nb || (c && (id === 'stealthrock' || id === 'stickyweb' || (id === 'spikes' && (c.layers || 1) >= 3) || (id === 'toxicspikes' && (c.layers || 1) >= 2)))) return 0;
+    return nb * (id === 'stealthrock' ? 0.04 : id === 'spikes' ? 0.03 : id === 'toxicspikes' ? 0.025 : 0.05);
+  }
+  if (id === 'defog' || id === 'courtchange') {
+    let v = 0; for (const k of ['stealthrock', 'spikes', 'toxicspikes', 'stickyweb']) if (sd.sideConditions[k]) v += 0.06;
+    for (const k of ['reflect', 'lightscreen', 'auroraveil', 'tailwind']) if (fd.sideConditions[k]) v += 0.1;
+    return id === 'defog' ? v : 0;
+  }
+  if (id === 'healbell' || id === 'aromatherapy') { let n = 0; for (const p of sd.pokemon) if (!p.fainted && p.status) n++; return 0.12 * n; }
+  if (id === 'safeguard') return sd.sideConditions.safeguard ? 0 : 0.04;
+  // stat drops on the foe, and boosts for the partner
+  if (mvd.boosts && (mvd.target === 'normal' || mvd.target === 'allAdjacentFoes' || mvd.target === 'allAdjacent') && act.targets) {
+    let v = 0;
+    for (const ti of act.targets) { if ((ti >> 1) === si) continue; v += dropValue(ctx, ctx.real.sides[ti >> 1].active[ti & 1], mvd.boosts, si); }
+    // Swagger, Flatter and the confusion moves also confuse
+    if (mvd.volatileStatus === 'confusion' && t && tFoe && !t.volatiles.confusion && t.ability !== 'owntempo' && !(f.isTerrain('mistyterrain') && ctx.mon(t).isGrounded())) v += 0.18;
+    return clampV(v * acc);
+  }
+  if (mvd.boosts && (mvd.target === 'adjacentAlly' || mvd.target === 'allies')) {
+    let v = 0;
+    if (mvd.target === 'adjacentAlly' && t && !tFoe) v += raiseValue(t, mvd.boosts);
+    if (mvd.target === 'allies') for (const m of mine) v += raiseValue(m, mvd.boosts);
+    return clampV(v);
+  }
+  // confusion, Attract, Leech Seed, Yawn, Torment, Disable
+  const VOLV = { confuseray: 0.2, sweetkiss: 0.2, attract: 0.18, leechseed: 0.25, yawn: 0.3, torment: 0.08, disable: 0.08 };
+  if (t && tFoe && (id === 'confuseray' || id === 'sweetkiss' || id === 'attract' || id === 'leechseed' || id === 'yawn' || id === 'torment' || id === 'disable')) {
+    if (t.volatiles.substitute) return 0;
+    const tm = ctx.mon(t);
+    if (id === 'confuseray' || id === 'sweetkiss') { if (t.volatiles.confusion || t.ability === 'owntempo' || (f.isTerrain('mistyterrain') && tm.isGrounded())) return 0; }
+    if (id === 'attract') { const opp = (mon.gender === 'M' && t.gender === 'F') || (mon.gender === 'F' && t.gender === 'M'); if (t.volatiles.attract || t.ability === 'oblivious' || !opp) return 0; }
+    if (id === 'leechseed') { if (t.volatiles.leechseed || t.hasType('Grass') || t.ability === 'magicguard') return 0; }
+    if (id === 'yawn') { if (t.volatiles.yawn || t.status || NO_SLEEP.has(t.ability) || (tm.isGrounded() && (f.isTerrain('mistyterrain') || f.isTerrain('electricterrain')))) return 0; }
+    if (id === 'torment' && t.volatiles.torment) return 0;
+    if (id === 'disable') { if (t.volatiles.disable || !t.lastMove) return 0; }
+    if (fd.sideConditions.safeguard && mon.ability !== 'infiltrator') return 0;
+    return clampV(VOLV[id] * acc);
+  }
+  if ((id === 'meanlook' || id === 'block') && t && tFoe) { if (t.volatiles.trapped || t.hasType('Ghost') || t.volatiles.substitute) return 0; return 0.12; }
+  if (id === 'perishsong') {
+    // everybody gets a count of three and can switch out of it, so it only pays when something cannot
+    let trapped = 0; for (const m of foes) if (m.volatiles.trapped || m.volatiles.partiallytrapped || m.volatiles.octolock) trapped++;
+    let mineTrapped = 0; for (const m of mine) if (m.volatiles.trapped || m.volatiles.partiallytrapped || m.volatiles.octolock) mineTrapped++;
+    return Math.max(0, 0.32 * trapped - 0.25 * mineTrapped - 0.1);
+  }
+  // recovery
+  if (id === 'synthesis' || id === 'morningsun' || id === 'moonlight') {
+    const w = f.effectiveWeather ? f.effectiveWeather() : '';
+    const fr = w === 'sunnyday' || w === 'desolateland' ? 2 / 3 : w ? 0.25 : 0.5;
+    return clampV(Math.min(fr, 1 - healthFrac(mon)) * val);
+  }
+  if (id === 'rest') { if (mon.status === 'slp' || healthFrac(mon) > 0.55 || mon.hp === mon.maxhp || NO_SLEEP.has(mon.ability)) return 0; return clampV((1 - healthFrac(mon)) * val - 0.4); }
+  if (id === 'wish') { let low = 1; for (const m of mine) low = Math.min(low, healthFrac(m)); return clampV(0.5 * Math.min(0.5, 1 - low) * val); }
+  if (id === 'painsplit' && t && tFoe) { const avg = (mon.hp + t.hp) / 2; return clampV(0.5 * ((avg - mon.hp) / mon.maxhp * val + (t.hp - avg) / t.maxhp * monValue(t)) - 0.02); }
+  if (id === 'healpulse' && t) { if (tFoe) return -0.3; return clampV(Math.min(0.5, 1 - healthFrac(t)) * monValue(t)); }
+  if (id === 'aquaring' || id === 'ingrain') return mon.volatiles[id] ? 0 : 0.04;
+  if (id === 'sleeptalk') return mon.status === 'slp' ? 0.25 : 0;
+  // Belly Drum: maximum Attack for half the HP
+  if (id === 'bellydrum') {
+    if (healthFrac(mon) <= 0.52 || (mon.boosts.atk || 0) >= 3) return 0;
+    let pot = 0.3, n = 0; for (const fo of foes) { let best = 0; for (const ms of mon.moveSlots) { const d = ctx.dmg(mon, ms.id, fo, false); if (d) best = Math.max(best, d.per * d.hits * d.acc / fo.maxhp); } pot += best; n++; }
+    pot = clamp(n ? 0.3 + (pot - 0.3) / n : 0.3, 0.3, 1.2);
+    return clampV(Math.min(1.1, 0.16 * (6 - (mon.boosts.atk || 0)) * pot) * ctx.P.setupMul - 0.5 * val);
+  }
+  // phazing: worth more the more the target has built up
+  if ((id === 'roar' || id === 'whirlwind') && t && tFoe) {
+    if (t.volatiles.substitute || t.ability === 'suctioncups' || t.volatiles.ingrain) return 0;
+    let up = 0; for (const k in t.boosts) up += Math.max(0, t.boosts[k]);
+    return clampV(0.04 + 0.12 * up);
+  }
+  // item and ability moves
+  if ((id === 'trick' || id === 'switcheroo') && t && tFoe) {
+    if (t.ability === 'stickyhold' || t.volatiles.substitute || !mon.item) return 0;
+    const tm = ctx.mon(t), mm = ctx.mon(mon);
+    const adv = (itemScore(t.item, mm) - itemScore(mon.item, mm)) - (itemScore(mon.item, tm) - itemScore(t.item, tm));
+    return clampV(0.5 * adv);
+  }
+  if (id === 'skillswap' && t && tFoe) return clampV(0.24 * ((ABILITY_SCORE[t.ability] || 0) - (ABILITY_SCORE[mon.ability] || 0)));
+  if (id === 'roleplay' && t && tFoe) return clampV(0.1 * ((ABILITY_SCORE[t.ability] || 0) - (ABILITY_SCORE[mon.ability] || 0)));
+  if (id === 'gastroacid' && t && tFoe) return clampV(t.volatiles.gastroacid ? 0 : 0.12 * Math.max(0, ABILITY_SCORE[t.ability] || 0));
+  if ((id === 'worryseed' || id === 'simplebeam') && t && tFoe) return clampV(0.1 * Math.max(0, ABILITY_SCORE[t.ability] || 0));
+  if (id === 'entrainment' && t && tFoe) return clampV(0.1 * ((ABILITY_SCORE[t.ability] || 0) - (ABILITY_SCORE[mon.ability] || 0)));
+  if (id === 'psychup' && t && tFoe) { let g = 0; for (const k in t.boosts) g += Math.max(0, t.boosts[k] - (mon.boosts[k] || 0)); return clampV(0.06 * g); }
+  if (id === 'focusenergy') return mon.volatiles.focusenergy ? 0 : 0.04;
+  if (id === 'imprison') return mon.volatiles.imprison ? 0 : 0.03;
+  return 0;
+}
+
 function supportBonus(ctx, act, sideIdx) {
   const mvd = act.mvd, id = mvd.id, mon = act.mon;
   const SUP = supportLevel(ctx);
   const sd = ctx.real.sides[sideIdx], fd = ctx.real.sides[1 - sideIdx];
   const fa = fd.active.filter(alive);
+  const K = know(ctx);
+  if (K && act.single && act.targets && act.targets.length === 1) {
+    const ti = act.targets[0], tm = ctx.real.sides[ti >> 1].active[ti & 1];
+    if (tm && alive(tm) && (ti >> 1) !== sideIdx) {
+      if (STATUS_WALL.has(tm.ability) && !IGNORE_ABILITY.has(mon.ability)) return 0;
+      if (K >= 2 && tm.volatiles && tm.volatiles.substitute && !(mvd.flags && mvd.flags.bypasssub) && mon.ability !== 'infiltrator') return 0;
+      if (mon.ability === 'prankster' && mvd.category === 'Status' && tm.hasType('Dark')) return 0;
+    }
+  }
   if (id === 'tailwind') {
     if (sd.sideConditions['tailwind']) return 0;
     const gain = fasterFrac(ctx, sideIdx, 2) - fasterFrac(ctx, sideIdx, 1);
@@ -278,7 +554,24 @@ function supportBonus(ctx, act, sideIdx) {
     if (mvd.status === 'par' && (t.hasType('Electric') || t.hasType('Ground'))) return 0;
     if (mvd.status === 'brn' && t.hasType('Fire')) return 0;
     const acc = mvd.accuracy === true ? 1 : mvd.accuracy / 100;
-    const v = mvd.status === 'slp' ? 0.7 : mvd.status === 'par' ? 0.35 : mvd.status === 'brn' ? 0.35 : 0.2;
+    let v = mvd.status === 'slp' ? 0.7 : mvd.status === 'par' ? 0.35 : mvd.status === 'brn' ? 0.35 : 0.2;
+    if (K && (act.targets[0] >> 1) !== sideIdx && !IGNORE_ABILITY.has(mon.ability)) {
+      const ab = t.ability;
+      if (COND_WALL.has(ab) || STATUS_LIKES.has(ab)) return 0;
+      if (mvd.status === 'slp') {
+        if (NO_SLEEP.has(ab)) return 0;
+      } else if (mvd.status === 'brn') {
+        if (NO_BURN.has(ab)) return 0;
+        v = t.getStat('atk', true, true) >= t.getStat('spa', true, true) ? 0.5 : 0.14; // a burn halves physical damage only
+      } else if (mvd.status === 'par') {
+        if (ab === 'limber') return 0;
+        const ts = t.getStat('spe'); let outspeeds = false;
+        for (const m of sd.active) if (alive(m) && ts > m.getStat('spe')) outspeeds = true;
+        v = outspeeds ? 0.42 : 0.18; // paralysis matters most when it slows something that was faster
+      } else if (mvd.status === 'psn' || mvd.status === 'tox') {
+        if (NO_PSN.has(ab) || ((t.hasType('Poison') || t.hasType('Steel')) && mon.ability !== 'corrosion')) return 0;
+      }
+    }
     return v * acc * ctx.P.statusMul;
   }
   if (mvd.target === 'self' && mvd.boosts) {
@@ -296,7 +589,33 @@ function supportBonus(ctx, act, sideIdx) {
     return (0.2 * off * pot + 0.05 * oth) * ctx.P.setupMul;
   }
   if (mvd.id === 'partingshot') return 0.28;
-  return 0;
+  return K >= 2 ? extraValue(ctx, act, sideIdx) : 0;
+}
+
+// does this two-turn move skip its charge turn right now?
+function chargeFree(ctx, un, mvd) {
+  if (un.item === 'powerherb') return true;
+  const f = ctx.sc.field;
+  if ((mvd.id === 'solarbeam' || mvd.id === 'solarblade') && f.isWeather && f.isWeather(['sunnyday', 'desolateland'])) return true;
+  if (mvd.id === 'electroshot' && f.isWeather && f.isWeather(['raindance', 'primordialsea'])) return true;
+  return false;
+}
+
+// Counter / Mirror Coat / Metal Burst / Comeuppance: they hit back the Pokémon that last hurt the user this turn, for double (or half as much again) what the user took
+function counterHit(ctx, U, un, a, w, si) {
+  const id = a.id; let taken, from;
+  if (id === 'counter') { taken = un.physIn; from = un.physFrom; }
+  else if (id === 'mirrorcoat') { taken = un.specIn; from = un.specFrom; }
+  else { taken = un.anyIn; from = un.anyFrom; }
+  if (!(taken > 0) || from < 0 || (from >> 1) === si) return;      // nothing hit it first, so the move fails
+  const tf = U[from]; if (!tf || tf.alive < 0.002) return;
+  try { if (ctx.sc.dex.getImmunity(a.mvd.type, ctx.mon(tf.mon).getTypes()) === false) return; } catch (e) { /* ignore */ }
+  const avg = (id === 'metalburst' || id === 'comeuppance' ? 1.5 : 2) * taken;
+  const hpb = tf.hp, tmax = avg * 100 / 92, tmin = avg * 85 / 92;
+  const pKO = clamp((tmax - hpb + 1) / (tmax - tmin + 1), 0, 1) * (hpb > 0 ? 1 : 0);
+  tf.dealt += w * Math.min(avg, hpb) / tf.maxhp;
+  tf.hp = Math.max(0, hpb - w * avg);
+  tf.alive *= (1 - w * pKO);
 }
 
 function simTurn(ctx, U0, acts, mySide) {
@@ -307,6 +626,17 @@ function simTurn(ctx, U0, acts, mySide) {
   for (const a of acts) if (a.type === 'switch') {
     const u = a.sideIdx * 2 + a.slot;
     U[u] = newUnit(ctx, a.mon); bonus[a.sideIdx] -= ctx.P.switchCost;
+    if (know(ctx) && U[u].abil === 'intimidate') {
+      for (const f of ctx.real.sides[1 - a.sideIdx].active) {
+        if (!alive(f) || NO_INTIMIDATE.has(f.ability)) continue;
+        bonus[a.sideIdx] += f.getStat('atk', true, true) >= f.getStat('spa', true, true) ? 0.07 : 0.02;
+      }
+    }
+    if (know(ctx) >= 2) {
+      const fe = ABILITY_FIELD[U[u].abil];
+      if (fe) bonus[a.sideIdx] += 0.35 * fieldSwing(ctx, a.sideIdx, fe);     // Drought, Drizzle, Electric Surge ... on the way in
+      bonus[a.sideIdx] -= hazardCost(ctx, a.sideIdx, ctx.mon(a.mon));       // Stealth Rock, Spikes ... waiting there
+    }
   }
   const evs = [];
   for (const a of acts) if (a.type === 'move') {
@@ -347,7 +677,15 @@ function simTurn(ctx, U0, acts, mySide) {
       continue;
     }
     if (kind === 'helping') { const al = U[si * 2 + 1 - (e.u & 1)]; if (al && !al.acted) al.hh = Math.max(al.hh, w); continue; }
-    if (kind === 'status') { bonus[si] += w * supportBonus(ctx, a, si); if (a.mvd.heal) { un.dealt -= w * Math.min(0.5, 1 - un.hp / un.maxhp); } continue; }
+    if (kind === 'counter') { counterHit(ctx, U, un, a, w, si); continue; }
+    if (kind === 'status') {
+      if (know(ctx) >= 2 && a.id === 'substitute') {
+        // costs a quarter of the HP and then takes the next hit; it also keeps status moves off the user
+        if (un.sub <= 0 && un.hp > un.maxhp / 4 + 1) { un.hp -= w * un.maxhp / 4; un.dealt += w * 0.25; un.sub = Math.floor(un.maxhp / 4); un.subP = w; bonus[si] += 0.05 * w; }
+        continue;
+      }
+      if (know(ctx) >= 2 && a.id === 'destinybond') { if (un.bond <= 0) un.bond = w; continue; }   // fails if it is already up
+      bonus[si] += w * supportBonus(ctx, a, si); if (a.mvd.heal) { un.dealt -= w * Math.min(0.5, 1 - un.hp / un.maxhp); } continue; }
     // damaging
     let targets = a.targets.map(t => [t, 1]);
     if (a.single) {
@@ -387,7 +725,22 @@ function simTurn(ctx, U0, acts, mySide) {
       if (eff <= 0) continue;
       let hh = (un.hh > 0) ? 1 + 0.5 * un.hh : 1;
       if (un.atkMult && a.mvd.category === 'Physical') hh *= un.atkMult;
-      const avg = d.per * d.hits * hh;
+      let avg = d.per * d.hits * hh;
+      if (tu.disg > 0 && !IGNORE_ABILITY.has(un.abil)) {
+        // Disguise: the first hit only breaks the disguise (1/8 of max HP); later hits of a multi-hit move still land
+        const chip = tu.maxhp / 8, rest = d.hits > 1 ? d.per * (d.hits - 1) * hh : 0;
+        avg = tu.disg * (chip + rest) + (1 - tu.disg) * avg;
+        tu.disg *= (1 - eff);
+      }
+      let subShare = 0;
+      if (know(ctx) >= 2 && tu.sub > 0 && tu.subP > 0 && !(a.mvd.flags && a.mvd.flags.sound) && un.abil !== 'infiltrator') {
+        // that share of the hit lands on the Substitute, not on the Pokémon; the first hit decides whether it holds
+        subShare = tu.subP; avg *= 1 - subShare;
+        const one = d.per * hh;
+        if (one >= tu.sub) tu.subP *= 1 - eff; else tu.sub = Math.max(1, tu.sub - eff * one);
+      }
+      // two-turn moves (Fly, Dig, Solar Beam ...) only charge this turn unless the weather or a Power Herb lets them skip it
+      if (know(ctx) >= 2 && a.mvd.flags && a.mvd.flags.charge && !(un.mon.volatiles && un.mon.volatiles.twoturnmove) && !chargeFree(ctx, un, a.mvd)) avg *= 0.5;
       const tmax = avg * 100 / 92, tmin = avg * 85 / 92;
       const hpb = tu.hp;
       let pKO = clamp((tmax - hpb + 1) / (tmax - tmin + 1), 0, 1) * (hpb > 0 ? 1 : 0);
@@ -396,6 +749,11 @@ function simTurn(ctx, U0, acts, mySide) {
       tu.dealt += eff * dealtAbs / tu.maxhp;
       tu.hp = Math.max(0, hpb - eff * avg);
       tu.alive *= (1 - eff * pKO);
+      if (know(ctx) >= 2 && ts !== si) {
+        const dm = eff * dealtAbs; tu.anyIn += dm; tu.anyFrom = e.u;                                    // what Counter, Mirror Coat and Metal Burst will send back
+        if (a.mvd.category === 'Physical') { tu.physIn += dm; tu.physFrom = e.u; } else if (a.mvd.category === 'Special') { tu.specIn += dm; tu.specFrom = e.u; }
+        if (tu.bond > 0 && pKO > 0) un.alive *= 1 - tu.bond * eff * pKO;                               // Destiny Bond: the Pokémon that knocks it out goes too
+      }
       if (ts !== si) totalDealtToFoe += eff * dealtAbs;
       const mvd = a.mvd;
       // flinch
@@ -404,22 +762,58 @@ function simTurn(ctx, U0, acts, mySide) {
         if (a.id === 'fakeout' || a.id === 'firstimpression') fl = 1;
         else if (mvd.secondary && mvd.secondary.volatileStatus === 'flinch') fl = (mvd.secondary.chance || 0) / 100;
         if (tu.abil === 'innerfocus' || tu.abil === 'shielddust') fl = 0;
+        fl *= 1 - subShare;
         if (fl) tu.flinch = 1 - (1 - tu.flinch) * (1 - eff * fl);
       }
       // recoil / drain / life orb
       if (mvd.recoil) un.dealt += eff * dealtAbs * mvd.recoil[0] / mvd.recoil[1] / un.maxhp;
       if (mvd.drain) un.dealt -= eff * dealtAbs * mvd.drain[0] / mvd.drain[1] / un.maxhp;
       if (un.item === 'lifeorb') un.dealt += 0.1 * eff;
+      if (know(ctx) >= 2 && ts !== si) {
+        // Rocky Helmet, Rough Skin and Iron Barbs hurt a Pokémon that makes contact; Static, Flame Body and Poison Point sometimes poison or burn it
+        if (mvd.flags && mvd.flags.contact && un.abil !== 'longreach' && un.item !== 'protectivepads' && un.abil !== 'magicguard') {
+          const fr = (tu.item === 'rockyhelmet' ? 1 / 6 : 0) + (tu.abil === 'roughskin' || tu.abil === 'ironbarbs' ? 1 / 8 : 0);
+          if (fr) { un.dealt += eff * fr * (1 - subShare); un.hp = Math.max(0, un.hp - eff * fr * un.maxhp * (1 - subShare)); }
+          if ((tu.abil === 'static' || tu.abil === 'flamebody' || tu.abil === 'poisonpoint') && !subShare) bonus[ts] += 0.03 * eff;
+        }
+        // Dragon Tail and Circle Throw send the target out: worth more when it has built up
+        if (mvd.forceSwitch && !subShare) { let up = 0; for (const k in tu.mon.boosts) up += Math.max(0, tu.mon.boosts[k]); bonus[si] += (0.03 + 0.1 * up) * eff; }
+      }
       if (mvd.selfSwitch) bonus[si] += 0.05 * w;
+      // a chance to lower the foe's stats (Icy Wind, Snarl, Electroweb, Bulldoze ...): small, but it is what those moves are for
+      if (know(ctx) && ts !== si && mvd.secondary && mvd.secondary.boosts && !NO_DROP.has(tu.abil) && tu.item !== 'covertcloak') {
+        const bs = mvd.secondary.boosts, ch = (mvd.secondary.chance == null ? 100 : mvd.secondary.chance) / 100;
+        let gain = 0;
+        if (bs.spe < 0) {
+          // a speed drop matters when the target is faster than one of the user's side (in Trick Room it hurts: the target would move sooner)
+          let matters = false;
+          for (let q = 0; q < 2; q++) { const am = U[si * 2 + q]; if (am && am.alive > 0.3 && tu.spd > am.spd) matters = true; }
+          gain += (matters ? 0.07 : 0.025) * (trick ? -1 : 1) * -bs.spe;
+        }
+        if (bs.atk < 0 || bs.spa < 0) gain += 0.04 * -(bs.atk || bs.spa);
+        if (bs.def < 0 || bs.spd < 0) gain += 0.03 * -(bs.def || bs.spd);
+        bonus[si] += gain * eff * ch * (1 - subShare);
+      }
       // status secondary (Dire Claw, etc) small bonus
-      if (mvd.secondary && mvd.secondary.status && ts !== si) bonus[si] += 0.05 * eff * (mvd.secondary.chance || 0) / 100;
+      if (mvd.secondary && mvd.secondary.status && ts !== si) bonus[si] += 0.05 * eff * (mvd.secondary.chance || 0) / 100 * (1 - subShare);
+      if (know(ctx) >= 2 && a.id === 'knockoff' && ts !== si && tu.item && !/ite$/.test(tu.item)) bonus[si] += 0.03 * eff * (1 - subShare);   // losing the item costs the target something
       // Justified etc: dark move hits justified target
       if (tu.abil === 'justified' && mvd.type === 'Dark') bonus[ts] += 0.08 * eff;
     }
     if (a.mvd.boosts && a.mvd.target === 'self') { /* e.g. Close Combat self-drop approx */ }
+    if (know(ctx) >= 2) {
+      const m2 = a.mvd, fl2 = m2.flags || {};
+      if (m2.selfdestruct === 'always' || m2.selfdestruct === 'ifHit') { un.dealt += w * un.hp / un.maxhp; un.alive *= (1 - w); }          // Explosion, Self-Destruct, Final Gambit: the user faints
+      if (m2.mindBlownRecoil && un.abil !== 'magicguard') { un.hp = Math.max(1, un.hp - w * 0.5 * un.maxhp); un.dealt += w * 0.5; }          // Steel Beam
+      if (m2.hasCrashDamage && un.abil !== 'magicguard') un.dealt += w * 0.5 * (1 - (m2.accuracy === true ? 1 : m2.accuracy / 100));        // High Jump Kick and the like when they miss
+      if (fl2.recharge) bonus[si] -= 0.25 * w;                                                                                          // Hyper Beam, Giga Impact: no move next turn
+      if (m2.self && m2.self.volatileStatus === 'lockedmove') bonus[si] -= 0.05 * w;                                                    // Outrage, Thrash: confused afterwards
+      if (fl2.charge && !(un.mon.volatiles && un.mon.volatiles.twoturnmove) && !chargeFree(ctx, un, m2) && ['fly', 'dig', 'dive', 'bounce', 'phantomforce', 'shadowforce'].includes(a.id)) un.prot = Math.max(un.prot, 0.8 * w);   // out of reach while charging
+    }
     if (a.id === 'closecombat' || a.id === 'superpower' || a.id === 'dracometeor' || a.id === 'overheat' || a.id === 'leafstorm' || a.id === 'makeitrain') bonus[si] -= ctx.P.recoilCost * w;
     if (a.id === 'rockslide' ) { /* flinch handled */ }
   }
+  if (know(ctx) >= 2) for (let u = 0; u < 4; u++) { const x = U[u]; if (x && x.perish1) x.alive = 0; }   // a Pokémon on the last Perish Song count faints at the end of the turn unless it switched out
   let score = 0;
   for (let u = 0; u < 4; u++) {
     const x = U[u]; if (!x) continue;
@@ -433,6 +827,9 @@ function simTurn(ctx, U0, acts, mySide) {
 // ---------- decision making ----------
 function benchMons(side) { return side.pokemon.filter((m, i) => i >= side.active.length && !m.fainted && m.hp > 0); }
 
+// a Pokémon whose Disguise is intact takes about this much of the damage it looks like it takes (the first hit is wasted)
+function disguiseFactor(ctx, mon) { return know(ctx) && disguiseIntact(mon) ? 0.7 : 1; }
+
 function benchScore(ctx, mySideIdx, bm) {
   const foe = ctx.real.sides[1 - mySideIdx];
   let s = 0;
@@ -441,6 +838,7 @@ function benchScore(ctx, mySideIdx, bm) {
     let off = 0, def = 0;
     for (const ms of bm.moveSlots) { const d = ctx.dmg(bm, ms.id, f, false); if (d) off = Math.max(off, d.per * d.hits * d.acc / f.maxhp); }
     for (const ms of f.moveSlots) { const d = ctx.dmg(f, ms.id, bm, false); if (d) def = Math.max(def, d.per * d.hits * d.acc / bm.maxhp); }
+    off *= disguiseFactor(ctx, f); def *= disguiseFactor(ctx, bm);
     s += Math.min(off, 1.2) - ctx.P.benchDef * Math.min(def, 1.2);
   }
   return s + ctx.P.benchHp * bm.hp / bm.maxhp;
@@ -581,10 +979,10 @@ function choosePreview(battle, side, req, rng, opts) {
   const off = [], def = [];
   for (let i = 0; i < n; i++) { off.push([]); for (let j = 0; j < m; j++) {
     let o = 0; for (const ms of mine[i].moveSlots) { const d = ctx.dmg(mine[i], ms.id, foe[j], false); if (d) o = Math.max(o, d.per * d.hits * d.acc / foe[j].maxhp); }
-    off[i].push(Math.min(o, 1.3)); } }
+    off[i].push(Math.min(o * disguiseFactor(ctx, foe[j]), 1.3)); } }
   for (let j = 0; j < m; j++) { def.push([]); for (let i = 0; i < n; i++) {
     let o = 0; for (const ms of foe[j].moveSlots) { const d = ctx.dmg(foe[j], ms.id, mine[i], false); if (d) o = Math.max(o, d.per * d.hits * d.acc / mine[i].maxhp); }
-    def[j].push(Math.min(o, 1.3)); } }
+    def[j].push(Math.min(o * disguiseFactor(ctx, mine[i]), 1.3)); } }
   const spd = (p) => { try { return ctx.mon(p).getStat('spe'); } catch (e) { return 0; } };
   const mat = [];
   for (let i = 0; i < n; i++) { mat.push([]); for (let j = 0; j < m; j++) {
@@ -643,6 +1041,6 @@ function decide(battle, side, rng, opts) {
   return 'default';
 }
 
-globalThis.Bot = { decide, Ctx, PARAM_DEFAULTS, PARAM_RANGE, resolveParams };
+globalThis.Bot = { decide, Ctx, PARAM_DEFAULTS, PARAM_RANGE, resolveParams, _t: { supportBonus, simTurn, baseUnits, enumMoves, extraValue, fieldSwing, hazardCost } }; // _t is only for tests
 
 })();
